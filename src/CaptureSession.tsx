@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { composePhoto, type Composite } from './composite';
 import { captureFrame, drawSlot, loadFrameAssets, releaseShots, type Frame, type FrameAssets } from './frames';
 import { useCamera } from './use-camera';
 
-export const SHOT_SECONDS = 13;
+export const SHOT_SECONDS = 7;
 const TRANSITION_MS = 650;
 type Phase = 'prepare' | 'shooting' | 'transition' | 'compose' | 'compose-error';
 
@@ -16,8 +16,8 @@ function SlotPreview({ assets, index, shot }: { assets: FrameAssets; index: numb
   return <canvas ref={canvas} width={180} height={145} aria-hidden="true" />;
 }
 
-export default function CaptureSession({ frame, demo, onCancel, onFinished }: {
-  frame: Frame; demo: boolean; onCancel: () => void; onFinished: (result: Composite) => void;
+export default function CaptureSession({ frame, demo, resumeFullscreen, onCameraRequestChange, onCancel, onFinished }: {
+  frame: Frame; demo: boolean; resumeFullscreen: () => void; onCameraRequestChange: (pending: boolean) => void; onCancel: () => void; onFinished: (result: Composite) => void;
 }) {
   const [assets, setAssets] = useState<FrameAssets | null>(null);
   const [assetError, setAssetError] = useState('');
@@ -27,12 +27,31 @@ export default function CaptureSession({ frame, demo, onCancel, onFinished }: {
   const [remaining, setRemaining] = useState(SHOT_SECONDS);
   const [progress, setProgress] = useState(0);
   const [composeError, setComposeError] = useState('');
+  const [cameraStalled, setCameraStalled] = useState(false);
   const shots = useRef<HTMLCanvasElement[]>([]);
   const video = useRef<HTMLVideoElement>(null);
   const liveCanvas = useRef<HTMLCanvasElement>(null);
   const camera = useCamera(video);
-  const { canCapture, currentImage, invalidate, interruption, stop } = camera;
+  const { canCapture, currentImage, invalidate, interruption, stop, connect } = camera;
   const index = phase === 'transition' ? Math.max(0, completed - 1) : Math.min(completed, 3);
+
+  const connectCamera = useCallback((testVideo = false) => {
+    onCameraRequestChange(true);
+    void connect(testVideo);
+  }, [connect, onCameraRequestChange]);
+
+  useEffect(() => {
+    connectCamera();
+    return () => onCameraRequestChange(false);
+  }, [connectCamera, onCameraRequestChange]);
+
+  useEffect(() => {
+    if (camera.state === 'active' || camera.state === 'error') onCameraRequestChange(false);
+    setCameraStalled(false);
+    if (camera.state !== 'active' || camera.ready) return;
+    const timer = setTimeout(() => setCameraStalled(true), 5000);
+    return () => clearTimeout(timer);
+  }, [camera.state, camera.ready, onCameraRequestChange]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -61,14 +80,30 @@ export default function CaptureSession({ frame, demo, onCancel, onFinished }: {
     return () => cancelAnimationFrame(id);
   }, [assets, phase, index, canCapture, currentImage]);
 
+  const takeShot = useCallback(() => {
+    if ((phase !== 'prepare' && phase !== 'shooting') || !assets || completed >= 4 || shots.current.length !== completed || !canCapture()) return false;
+    const image = currentImage();
+    if (!image || !canCapture()) return false;
+    // Both countdown and manual shutter share the synchronous shot-count
+    // guard, so a tap at zero cannot capture the same slot twice.
+    try {
+      shots.current.push(captureFrame(image));
+      setCompleted(shots.current.length);
+      setPhase('transition');
+      return true;
+    } catch {
+      invalidate();
+      return false;
+    }
+  }, [phase, assets, completed, canCapture, currentImage, invalidate]);
+
   useEffect(() => {
     if (phase !== 'shooting') return;
     let deadline: number | null = null;
     let lastInterruption = interruption.current;
-    let captured = false;
     const reset = () => { deadline = null; setRemaining(SHOT_SECONDS); };
     const tick = () => {
-      if (captured) return;
+      if (shots.current.length !== completed) return;
       if (!canCapture() || lastInterruption !== interruption.current) {
         lastInterruption = interruption.current; reset(); return;
       }
@@ -77,25 +112,13 @@ export default function CaptureSession({ frame, demo, onCancel, onFinished }: {
       const seconds = Math.max(0, Math.ceil((deadline - now) / 1000));
       setRemaining(seconds);
       if (now < deadline) return;
-      // Re-check readiness at the very instant of capture. A muted, frozen, or
-      // hidden camera never creates a blank shot or advances the film.
-      const image = currentImage();
-      if (!canCapture() || !image) { reset(); return; }
-      try {
-        const shot = captureFrame(image);
-        captured = true;
-        shots.current.push(shot);
-        setCompleted(shots.current.length);
-        setPhase('transition');
-      } catch {
-        invalidate(); reset();
-      }
+      if (!takeShot()) reset();
     };
     document.addEventListener('visibilitychange', reset);
     tick();
     const timer = setInterval(tick, 40);
     return () => { clearInterval(timer); document.removeEventListener('visibilitychange', reset); };
-  }, [phase, canCapture, currentImage, invalidate, interruption]);
+  }, [phase, completed, canCapture, interruption, takeShot]);
 
   useEffect(() => {
     if (phase !== 'transition') return;
@@ -123,6 +146,8 @@ export default function CaptureSession({ frame, demo, onCancel, onFinished }: {
   const shooting = phase === 'shooting' || phase === 'transition';
   const composing = phase === 'compose' || phase === 'compose-error';
   const paused = phase === 'shooting' && !camera.ready;
+  const canShoot = camera.ready && !!assets && (phase === 'prepare' || phase === 'shooting');
+  const reconnect = camera.state === 'error' || (camera.state === 'active' && !camera.ready && (paused || cameraStalled));
 
   return <section className="capture-page booth-content" aria-label="촬영 화면">
     <div className="capture-heading">
@@ -135,7 +160,7 @@ export default function CaptureSession({ frame, demo, onCancel, onFinished }: {
           <video ref={video} muted autoPlay playsInline aria-hidden="true" />
           <canvas ref={liveCanvas} width={960} height={773} data-testid="live-preview" aria-label="프레임이 적용된 카메라 미리보기" />
           {!assets && !composing && <div className="viewfinder-message">{assetError ? '프레임을 불러올 수 없습니다.' : '프레임을 불러오는 중…'}</div>}
-          {assets && !composing && !camera.ready && phase !== 'transition' && <div className="viewfinder-message">{paused ? '촬영 일시 정지' : '카메라 미리보기를 준비해 주세요.'}</div>}
+          {paused && <div className="viewfinder-message">촬영 일시 정지</div>}
           {phase === 'shooting' && !paused && remaining <= 3 && <div className="final-count" aria-hidden="true">{Math.max(1, remaining)}</div>}
           {phase === 'transition' && <div className="shutter-flash" data-testid="shutter" aria-label="촬영 완료" />}
           {composing && <div className="compose-overlay" role="status">
@@ -150,19 +175,13 @@ export default function CaptureSession({ frame, demo, onCancel, onFinished }: {
         {!composing && <div className="capture-controls">
           {assetError && <div className="notice error" role="alert">{assetError}<button className="text-button" onClick={() => setAssetAttempt((value) => value + 1)}>프레임 다시 불러오기</button></div>}
           {camera.error && <p className="notice error" role="alert">{camera.error}</p>}
-          {phase === 'prepare' && <>
-            {camera.state !== 'active' && <div className="button-row">
-              <button className="button secondary" disabled={camera.state === 'requesting'} onClick={() => void camera.connect()}>{camera.state === 'error' ? '카메라 다시 연결' : camera.state === 'requesting' ? '권한 확인 중…' : '카메라 켜기'}</button>
-              {demo && <button className="button secondary" disabled={camera.state === 'requesting'} onClick={() => void camera.connect(true)}>테스트 영상 사용</button>}
-            </div>}
-            {camera.state === 'active' && !camera.ready && <button className="button secondary" onClick={() => void camera.connect()}>카메라 다시 연결</button>}
-            <button className="button primary" disabled={!camera.ready || !assets} onClick={() => setPhase('shooting')}>촬영 시작 <span aria-hidden="true">→</span></button>
-            <p className="muted-text">한 컷당 13초 · 총 4컷</p>
-          </>}
-          {shooting && <>
-            <div className="timer-line"><span>{paused ? '현재 컷부터 다시 시작합니다.' : phase === 'transition' ? '찰칵! 다음 컷을 준비합니다.' : '포즈를 취해 주세요!'}</span><strong role="timer" data-testid="countdown">{paused ? '13' : phase === 'transition' ? '✓' : remaining}<small>{phase !== 'transition' && '초'}</small></strong></div>
-            {paused && <div className="button-row"><button className="button secondary" disabled={camera.state === 'requesting'} onClick={() => void camera.connect()}>카메라 다시 연결</button>{demo && <button className="button secondary" onClick={() => void camera.connect(true)}>테스트 영상 다시 연결</button>}</div>}
-          </>}
+          {reconnect && <div className="button-row">
+            <button className="button secondary" type="button" onClick={() => connectCamera()}>카메라 다시 연결</button>
+            {demo && <button className="button secondary" type="button" onClick={() => connectCamera(true)}>테스트 영상 사용</button>}
+          </div>}
+          {phase === 'prepare' && <button className="button primary" type="button" disabled={!canShoot} onClick={() => { resumeFullscreen(); setPhase('shooting'); }}>촬영 시작 <span aria-hidden="true">→</span></button>}
+          {shooting && <div className="timer-line"><span>{paused ? '현재 컷부터 다시 시작합니다.' : phase === 'transition' ? '찰칵! 다음 컷을 준비합니다.' : '포즈를 취해 주세요!'}</span><strong role="timer" data-testid="countdown">{paused ? SHOT_SECONDS : phase === 'transition' ? '✓' : remaining}<small>{phase !== 'transition' && '초'}</small></strong></div>}
+          <button className="button secondary immediate-shutter" type="button" disabled={!canShoot} onClick={() => { if (takeShot()) resumeFullscreen(); }}>즉시 촬영</button>
         </div>}
       </div>
       <aside className="progress-panel" aria-label="네 컷 진행 상황">

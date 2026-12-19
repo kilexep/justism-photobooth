@@ -44,8 +44,12 @@ async function samplesFor(frame: typeof manifest[number]) {
 
 async function select(page: Page, frame: typeof manifest[number]) {
   await page.getByRole('button', { name: new RegExp(frame.title) }).click();
+  await expect(page.getByRole('button', { name: '카메라 켜기' })).toHaveCount(0);
+  await expect(page.getByText('카메라 미리보기를 준비해 주세요.')).toHaveCount(0);
+  await expect(page.getByRole('alert')).toContainText('사용할 수 있는 카메라를 찾지 못했습니다.');
   await page.getByRole('button', { name: '테스트 영상 사용' }).click();
   await expect(page.getByRole('button', { name: '촬영 시작' })).toBeEnabled({ timeout: 25000 });
+  await expect(page.getByRole('button', { name: '즉시 촬영' })).toBeEnabled();
 }
 
 async function capture(page: Page, frame: typeof manifest[number], info: TestInfo) {
@@ -57,7 +61,7 @@ async function capture(page: Page, frame: typeof manifest[number], info: TestInf
       const label = document.querySelector('.capture-heading h1')?.textContent;
       const index = Number(label?.match(/^(\d)번째 컷$/)?.[1]);
       const timer = document.querySelector('[data-testid="countdown"]')?.textContent;
-      if (index && timer === '13초' && state.starts[index] == null) state.starts[index] = performance.now();
+      if (index && timer === '7초' && state.starts[index] == null) state.starts[index] = performance.now();
       if (index && document.querySelector('[data-testid="shutter"]') && state.shutters[index - 1] == null) state.shutters[index - 1] = performance.now();
     });
     observer.observe(document.body, { subtree: true, childList: true, characterData: true });
@@ -66,7 +70,7 @@ async function capture(page: Page, frame: typeof manifest[number], info: TestInf
 
   for (let i = 0; i < 4; i++) {
     await expect(page.getByRole('heading', { name: `${i + 1}번째 컷` })).toBeVisible();
-    await expect(page.getByTestId('countdown')).toHaveText('13초');
+    await expect(page.getByTestId('countdown')).toHaveText('7초');
     const targets = [...samples[i].transparent, samples[i].sticker];
     await expect.poll(async () => page.getByTestId('live-preview').evaluate((element, points) => {
       const canvas = element as HTMLCanvasElement;
@@ -87,8 +91,8 @@ async function capture(page: Page, frame: typeof manifest[number], info: TestInf
   expect(timing.shutters).toHaveLength(4);
   for (let i = 0; i < 4; i++) {
     const elapsed = timing.shutters[i] - timing.starts[i + 1];
-    expect(elapsed).toBeGreaterThanOrEqual(12800);
-    expect(elapsed).toBeLessThan(14500);
+    expect(elapsed).toBeGreaterThanOrEqual(6800);
+    expect(elapsed).toBeLessThan(8500);
   }
   console.log(`${frame.id} intervals: ${timing.shutters.map((value, index) => Math.round(value - timing.starts[index + 1])).join(', ')} ms`);
   await expect(page.getByRole('heading', { name: '촬영 완료!' })).toBeVisible({ timeout: 85000 });
@@ -118,6 +122,9 @@ test('two editions: four real countdowns, retry, separate student profile and na
   const name = browserName === 'chromium' ? '테스트가' : '웹킷테스트';
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: async () => { throw new DOMException('No test device', 'NotFoundError'); } } });
+  });
   await page.goto(`${baseURL}#/booth`);
   await expect(page.getByRole('heading', { name: '프레임을 선택하세요.' })).toBeVisible();
   await expect(page.locator('input')).toHaveCount(0);
@@ -238,32 +245,167 @@ test('camera denial, permission recovery, hidden page and camera restart preserv
   });
   await page.goto(`${baseURL}#/booth`);
   await page.getByRole('button', { name: /Justism Standard/ }).click();
-  await page.getByRole('button', { name: '카메라 켜기' }).click();
   await expect(page.getByRole('alert')).toContainText('카메라 권한이 꺼져 있습니다.');
   await page.getByRole('button', { name: '카메라 다시 연결' }).click();
   await expect(page.getByRole('button', { name: '촬영 시작' })).toBeEnabled({ timeout: 25000 });
   const constraints = await page.locator('video').evaluate((element) => {
     const stream = (element as HTMLVideoElement).srcObject as MediaStream;
-    return { audio: stream.getAudioTracks().length, video: stream.getVideoTracks().length };
+    return { audio: stream.getAudioTracks().length, video: stream.getVideoTracks().length, inline: (element as HTMLVideoElement).playsInline };
   });
-  expect(constraints).toEqual({ audio: 0, video: 1 });
+  expect(constraints).toEqual({ audio: 0, video: 1, inline: true });
   await page.getByRole('button', { name: '촬영 시작' }).click();
-  await expect(page.getByTestId('countdown')).toHaveText('10초');
+  await expect(page.getByTestId('countdown')).toHaveText('4초');
   await page.evaluate(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' }); document.dispatchEvent(new Event('visibilitychange')); });
   await expect(page.getByText('촬영 일시 정지')).toBeVisible();
-  await page.waitForTimeout(14000);
+  await expect(page.getByRole('button', { name: '즉시 촬영' })).toBeDisabled();
+  await page.waitForTimeout(8000);
   await expect(page.getByTestId('shot-count')).toHaveText('0 / 4');
   await page.evaluate(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' }); document.dispatchEvent(new Event('visibilitychange')); });
-  await expect(page.getByTestId('countdown')).toHaveText('13초');
-  await expect(page.getByTestId('countdown')).toHaveText('10초');
+  await expect(page.getByTestId('countdown')).toHaveText('7초');
+  await expect(page.getByTestId('countdown')).toHaveText('4초');
   await page.locator('video').evaluate((element) => { ((element as HTMLVideoElement).srcObject as MediaStream).getVideoTracks()[0].stop(); });
   await expect(page.getByText('촬영 일시 정지')).toBeVisible();
   await page.getByRole('button', { name: '카메라 다시 연결' }).click();
-  await expect(page.getByTestId('countdown')).toHaveText('13초');
-  await expect(page.getByTestId('shutter')).toBeAttached({ timeout: 18000 });
+  await expect(page.getByTestId('countdown')).toHaveText('7초');
+  await expect(page.getByTestId('shutter')).toBeAttached({ timeout: 10000 });
   await expect(page.getByTestId('shot-count')).toHaveText('1 / 4');
   await page.screenshot({ path: info.outputPath('camera-recovered.png') });
   await page.getByRole('button', { name: '촬영 취소' }).click();
   await expect(page.getByTestId('live-preview')).toHaveCount(0);
+  await context.close();
+});
+
+test('iPad fullscreen recovery and immediate shutter preserve all four slots', async ({ browser, browserName, baseURL }, info) => {
+  test.skip(browserName !== 'chromium', 'Simulated iPad fullscreen and permission behavior');
+  const context = await browser.newContext({ viewport: { width: 1024, height: 768 }, isMobile: true, hasTouch: true, userAgent: 'Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Safari/605.1.15' });
+  const page = await context.newPage();
+  await page.addInitScript(() => {
+    let fullscreen: Element | null = null;
+    Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, value: true });
+    Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => fullscreen });
+    Element.prototype.requestFullscreen = async function () { fullscreen = this; document.dispatchEvent(new Event('fullscreenchange')); };
+    document.exitFullscreen = async () => { fullscreen = null; document.dispatchEvent(new Event('fullscreenchange')); };
+    // WebKit dismisses native fullscreen when the system keyboard takes focus.
+    document.addEventListener('focusin', (event) => {
+      if (event.target instanceof HTMLInputElement && fullscreen) void document.exitFullscreen();
+    }, true);
+    navigator.mediaDevices.getUserMedia = async () => {
+      // Model a camera permission dialog interrupting native fullscreen.
+      if (fullscreen) await document.exitFullscreen();
+      const canvas = document.createElement('canvas'); canvas.width = 800; canvas.height = 600;
+      const context = canvas.getContext('2d')!;
+      const stream = canvas.captureStream(25);
+      const draw = () => {
+        if (stream.getVideoTracks()[0].readyState === 'ended') return;
+        context.fillStyle = '#348a90'; context.fillRect(0, 0, 800, 600);
+        context.fillStyle = '#fcbe41'; context.fillRect(120 + Math.sin(performance.now() / 500) * 80, 120, 180, 180);
+        requestAnimationFrame(draw);
+      };
+      draw();
+      return stream;
+    };
+  });
+  await page.goto(`${baseURL}#/booth`);
+  const enter = () => page.getByRole('button', { name: '전체 화면 전환' }).click();
+  const active = page.getByRole('button', { name: '전체 화면 종료' });
+  const paused = page.getByRole('button', { name: '전체 화면으로 복귀' });
+  await enter();
+  await expect(active).toBeVisible();
+  await page.evaluate(() => document.exitFullscreen());
+  await expect(page.getByRole('button', { name: '전체 화면 전환' })).toBeVisible();
+  await enter();
+  await page.getByRole('button', { name: /Justism Standard/ }).click();
+  await expect(paused).toBeVisible();
+  const instant = page.getByRole('button', { name: '즉시 촬영' });
+  await expect(instant).toBeEnabled({ timeout: 25000 });
+  await expect(page.locator('.capture-controls button')).toHaveCount(2);
+  const bounds = await instant.boundingBox();
+  expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(768 + 1);
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollHeight <= innerHeight + 2)).toBe(true);
+  const firstTap = Date.now();
+  await instant.click();
+  await expect(page.getByTestId('shot-count')).toHaveText('1 / 4', { timeout: 1800 });
+  expect(Date.now() - firstTap).toBeLessThan(2000);
+  await expect(active).toBeVisible();
+  await expect(page.getByRole('heading', { name: '2번째 컷' })).toBeVisible();
+  await expect(page.getByTestId('countdown')).toHaveText('7초');
+  await instant.evaluate((button: HTMLButtonElement) => { button.click(); button.click(); });
+  await expect(page.getByTestId('shot-count')).toHaveText('2 / 4', { timeout: 1800 });
+  await expect(page.getByRole('heading', { name: '3번째 컷' })).toBeVisible();
+  await page.evaluate(async () => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    await document.exitFullscreen();
+  });
+  await expect(page.getByText('촬영 일시 정지')).toBeVisible();
+  await expect(instant).toBeDisabled();
+  await expect(paused).toBeVisible();
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+    Object.defineProperty(document, 'hidden', { configurable: true, value: false });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await expect(instant).toBeEnabled();
+  await instant.click();
+  await expect(page.getByTestId('shot-count')).toHaveText('3 / 4');
+  await expect(active).toBeVisible();
+  await expect(page.getByRole('heading', { name: '4번째 컷' })).toBeVisible();
+  await expect(page.getByTestId('countdown')).toHaveText('1초');
+  await instant.evaluate((button: HTMLButtonElement) => { button.click(); button.click(); });
+  await expect(page.getByRole('heading', { name: '촬영 완료!' })).toBeVisible({ timeout: 85000 });
+  await expect(page.getByTestId('final-preview')).toBeVisible();
+  await expect(active).toBeVisible();
+
+  await page.getByRole('button', { name: '학번 입력', exact: true }).click();
+  const keypad = page.getByRole('group', { name: '학번 숫자 키패드' });
+  for (const digit of ['0', '0', '9', '8', '6']) await keypad.getByRole('button', { name: digit, exact: true }).click();
+  await keypad.getByRole('button', { name: '한 자리 지우기' }).click();
+  await keypad.getByRole('button', { name: '7', exact: true }).click();
+  await expect(page.getByRole('button', { name: '학번 00987', exact: true })).toBeVisible();
+  await expect(active).toBeVisible();
+  await page.screenshot({ path: info.outputPath('fullscreen-keypad.png') });
+  const reviewSize = await page.evaluate(() => ({ viewport: innerHeight, content: document.documentElement.scrollHeight }));
+  expect(reviewSize.content).toBeLessThanOrEqual(reviewSize.viewport + 2);
+  await keypad.getByRole('button', { name: '완료', exact: true }).click();
+  await page.getByLabel('이름').click();
+  await expect(paused).toBeVisible();
+  await page.getByLabel('이름').fill('전체화면검수');
+  await page.getByRole('button', { name: '사진 저장하기' }).click();
+  await expect(page.getByRole('heading', { name: '사진 저장 완료!' })).toBeVisible({ timeout: 25000 });
+  await expect(active).toBeVisible();
+  await active.click();
+  await expect(page.getByRole('button', { name: '전체 화면 전환' })).toBeVisible();
+  await page.getByRole('button', { name: '다음 팀 촬영' }).click();
+  await expect(page.getByRole('heading', { name: '프레임을 선택하세요.' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '전체 화면 전환' })).toBeVisible();
+  await enter();
+  await page.getByRole('link', { name: '학생 조회 화면' }).click();
+  await expect(page.getByLabel('학번')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.fullscreenElement === null)).toBe(true);
+  await expect(page.locator('link[rel="manifest"]')).toHaveCount(0);
+  await page.getByLabel('학번').fill('00987');
+  await page.getByLabel('이름').fill('전체화면검수');
+  await page.getByRole('button', { name: '내 사진 찾기' }).click();
+  await expect(page.getByRole('heading', { name: '내 사진 1장' })).toBeVisible();
+  await context.close();
+});
+
+test('home screen manifest launches the booth in standalone mode under the Pages path', async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ viewport: { width: 1024, height: 768 } });
+  const page = await context.newPage();
+  await page.addInitScript(() => Object.defineProperty(navigator, 'standalone', { configurable: true, value: true }));
+  await page.goto(`${baseURL}#/booth`);
+  await expect(page.getByRole('heading', { name: '프레임을 선택하세요.' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /전체 화면/ })).toHaveCount(0);
+  const link = page.locator('link[rel="manifest"]');
+  await expect(link).toHaveCount(1);
+  const manifestUrl = await link.evaluate((element) => (element as HTMLLinkElement).href);
+  const response = await page.request.get(manifestUrl);
+  expect(response.ok()).toBe(true);
+  const manifest = await response.json();
+  expect(manifest.display).toBe('standalone');
+  expect(new URL(manifest.start_url, manifestUrl).href).toBe(`${baseURL}#/booth`);
+  expect(new URL(manifest.scope, manifestUrl).href).toBe(baseURL);
   await context.close();
 });

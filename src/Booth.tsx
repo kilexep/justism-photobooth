@@ -7,6 +7,7 @@ import type { Composite } from './composite';
 import { assetUrl, frames, type Frame } from './frames';
 import { emptyIdentity, IdentityFields } from './IdentityFields';
 import { Brand, DemoNotice, Retention, useEventStatus } from './ui';
+import { useBoothFullscreen } from './use-booth-fullscreen';
 
 function ChooseFrame({ onSelect, status, statusError, onRetry }: {
   onSelect: (frame: Frame) => void; status: EventStatus | null; statusError: string; onRetry: () => void;
@@ -28,8 +29,8 @@ function ChooseFrame({ onSelect, status, statusError, onRetry }: {
   </section>;
 }
 
-function Review({ frame, result, status, onRetake, onSaved }: {
-  frame: Frame; result: Composite; status: EventStatus | null; onRetake: () => void; onSaved: () => void;
+function Review({ frame, result, status, useKeypad, resumeFullscreen, onRetake, onSaved }: {
+  frame: Frame; result: Composite; status: EventStatus | null; useKeypad: boolean; resumeFullscreen: () => void; onRetake: () => void; onSaved: () => void;
 }) {
   const [previewUrl, setPreviewUrl] = useState('');
   const [identity, setIdentity] = useState<Identity>(emptyIdentity);
@@ -52,6 +53,7 @@ function Review({ frame, result, status, onRetake, onSaved }: {
     if (active.current) return;
     const normalized = locked ?? normalizeIdentity(identity);
     if (!normalized) { setError('학번은 숫자로 입력하고 이름을 확인해 주세요.'); return; }
+    resumeFullscreen();
     setIdentity(normalized); setLocked(normalized); setError(''); setSaving(true);
     const controller = new AbortController(); active.current = controller;
     try {
@@ -70,7 +72,7 @@ function Review({ frame, result, status, onRetake, onSaved }: {
     <div className="review-card">
       <p className="edition-name">{frame.title}</p><h1>촬영 완료!</h1><p>사진을 확인하고 대표 학생의 학번과 이름을 입력해 주세요.</p>
       <form onSubmit={submit} autoComplete="off">
-        <IdentityFields identity={identity} onChange={setIdentity} readOnly={!!locked || saving} prefix="save" />
+        <IdentityFields identity={identity} onChange={setIdentity} readOnly={!!locked || saving} prefix="save" useKeypad={useKeypad} onKeypadOpen={resumeFullscreen} />
         {error && <p className="notice error" role="alert">{error}</p>}
         {locked && error && <p className="retry-hint">현재 사진과 등록 정보를 보관하고 있습니다. 같은 정보로 다시 저장할 수 있어요.</p>}
         <button className="button primary" disabled={saving}>{saving ? '사진 저장 중…' : locked ? '저장 다시 시도' : '사진 저장하기'} <span aria-hidden="true">→</span></button>
@@ -87,6 +89,15 @@ export default function Booth() {
   const [result, setResult] = useState<Composite | null>(null);
   const [done, setDone] = useState(false);
   const { status, statusError, retry } = useEventStatus();
+  const fullscreen = useBoothFullscreen();
+
+  useEffect(() => {
+    const manifest = document.createElement('link');
+    manifest.rel = 'manifest';
+    manifest.href = `${import.meta.env.BASE_URL}booth.webmanifest`;
+    document.head.append(manifest);
+    return () => manifest.remove();
+  }, []);
 
   const onFinished = useCallback((composite: Composite) => setResult(composite), []);
   const reset = useCallback(() => { setFrame(null); setResult(null); setDone(false); }, []);
@@ -102,13 +113,13 @@ export default function Booth() {
     <header className="booth-header"><Brand booth />
       <div className="booth-header-actions">
         {!frame && !done && <a className="text-button" href="#/">학생 조회 화면</a>}
-        {document.fullscreenEnabled && <button className="fullscreen-button text-button" aria-label="전체 화면 전환" onClick={() => { if (document.fullscreenElement) void document.exitFullscreen().catch(() => {}); else void document.documentElement.requestFullscreen().catch(() => {}); }}>⛶</button>}
+        {fullscreen.supported && <button className="fullscreen-button text-button" aria-label={fullscreen.mode === 'active' ? '전체 화면 종료' : fullscreen.mode === 'paused' ? '전체 화면으로 복귀' : '전체 화면 전환'} aria-pressed={fullscreen.mode === 'active'} onClick={fullscreen.toggle}>⛶</button>}
       </div>
     </header>
     <DemoNotice />
-    {done ? <section className="booth-content completion-panel" role="status"><div className="completion-icon" aria-hidden="true">✓</div><h1>사진 저장 완료!</h1><p>등록한 학번과 이름으로 언제든 사진을 찾아보세요.</p><button className="button primary" onClick={reset}>다음 팀 촬영 <span aria-hidden="true">→</span></button></section> :
+    {done ? <section className="booth-content completion-panel" role="status"><div className="completion-icon" aria-hidden="true">✓</div><h1>사진 저장 완료!</h1><p>등록한 학번과 이름으로 언제든 사진을 찾아보세요.</p><button className="button primary" onClick={() => { fullscreen.resume(); reset(); }}>다음 팀 촬영 <span aria-hidden="true">→</span></button></section> :
       !frame ? <ChooseFrame onSelect={setFrame} status={status} statusError={statusError} onRetry={retry} /> :
-      result ? <Review frame={frame} result={result} status={status} onRetake={() => setResult(null)} onSaved={onSaved} /> :
-      <CaptureSession frame={frame} demo={apiMode === 'demo'} onCancel={reset} onFinished={onFinished} />}
+      result ? <Review frame={frame} result={result} status={status} useKeypad={fullscreen.useKeypad} resumeFullscreen={fullscreen.resume} onRetake={() => setResult(null)} onSaved={onSaved} /> :
+      <CaptureSession frame={frame} demo={apiMode === 'demo'} resumeFullscreen={fullscreen.resume} onCameraRequestChange={fullscreen.markCameraRequest} onCancel={() => { fullscreen.resume(); reset(); }} onFinished={onFinished} />}
   </div>;
 }

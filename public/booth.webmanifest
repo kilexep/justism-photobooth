@@ -1,0 +1,10 @@
+{
+  "name": "저스트 포토부스",
+  "short_name": "저스트 포토부스",
+  "lang": "ko",
+  "start_url": "./#/booth",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#141412",
+  "theme_color": "#151411"
+}
