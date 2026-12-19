@@ -33,7 +33,9 @@ Supabase 연결 정보 없이 실행하면 로컬 테스트 모드가 열립니�
 
 Safari 탭을 닫고 다시 열 때의 카메라 권한은 Safari 웹사이트 설정에서 관리합니다. 부스 주소에서 페이지 메뉴의 웹사이트 설정을 열고 카메라를 `허용`으로 선택할 수 있습니다. [Apple iPad Safari 설정 안내](https://support.apple.com/ko-kr/guide/ipad/ipad8ea0fc1a/ipados).
 
-iPad에서 촬영 화면을 열고 Safari의 공유 메뉴에서 `홈 화면에 추가`를 선택하면 저스트 포토부스를 주소 표시줄이 없는 독립 웹앱으로 실행할 수 있습니다. Safari 탭의 전체화면에서는 학번 숫자 키패드를 제공하고, 이름 입력이나 카메라 권한 요청으로 전체화면이 종료되면 이후 촬영 및 저장 버튼에서 복귀를 시도합니다. [WebKit 텍스트 입력 전체화면 이슈](https://bugs.webkit.org/show_bug.cgi?id=159888).
+iPad Safari에서 촬영 링크를 열고 공유 메뉴의 `홈 화면에 추가`를 선택합니다. `웹 앱으로 열기`가 표시되면 켜고 추가합니다. 홈 화면에 생성된 저스트 포토부스의 검은색 J. 아이콘을 누르면 주소 표시줄이 없는 독립 웹앱에서 프레임 선택 화면으로 바로 이동합니다. [Apple 홈 화면 웹앱 안내](https://support.apple.com/ko-kr/guide/ipad/ipad8f1f7a29/ipados).
+
+Safari 탭의 전체화면에서는 학번 숫자 키패드를 제공하고, 이름 입력이나 카메라 권한 요청으로 전체화면이 종료되면 이후 촬영 및 저장 버튼에서 복귀를 시도합니다. [WebKit 텍스트 입력 전체화면 이슈](https://bugs.webkit.org/show_bug.cgi?id=159888).
 
 ## 프레임과 사진 합성
 

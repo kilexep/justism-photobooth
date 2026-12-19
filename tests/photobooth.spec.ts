@@ -524,5 +524,27 @@ test('home screen manifest launches the booth in standalone mode under the Pages
   expect(manifest.display).toBe('standalone');
   expect(new URL(manifest.start_url, manifestUrl).href).toBe(`${baseURL}#/booth`);
   expect(new URL(manifest.scope, manifestUrl).href).toBe(baseURL);
+  expect(manifest.name).toBe('저스트 포토부스');
+  for (const size of [192, 512]) {
+    const icon = manifest.icons.find((entry: { sizes: string }) => entry.sizes === `${size}x${size}`);
+    expect(icon).toBeDefined();
+    const iconUrl = new URL(icon.src, manifestUrl).href;
+    expect(iconUrl).toBe(`${baseURL}icons/booth-${size}.png`);
+    const response = await page.request.get(iconUrl);
+    expect(response.ok()).toBe(true);
+    const metadata = await sharp(await response.body()).metadata();
+    expect([metadata.format, metadata.width, metadata.height, metadata.hasAlpha]).toEqual(['png', size, size, false]);
+  }
+  for (const size of [152, 167, 180]) {
+    const icon = page.locator(`link[rel="apple-touch-icon"][sizes="${size}x${size}"]`);
+    const iconUrl = await icon.evaluate((element) => (element as HTMLLinkElement).href);
+    expect(iconUrl).toBe(`${baseURL}icons/booth-${size}.png`);
+    const response = await page.request.get(iconUrl);
+    expect(response.ok()).toBe(true);
+    const metadata = await sharp(await response.body()).metadata();
+    expect([metadata.format, metadata.width, metadata.height, metadata.hasAlpha]).toEqual(['png', size, size, false]);
+  }
+  await page.goto(new URL(manifest.start_url, manifestUrl).href);
+  await expect(page.getByRole('heading', { name: '프레임을 선택하세요.' })).toBeVisible();
   await context.close();
 });
