@@ -4,7 +4,8 @@ import { captureFrame, drawCameraPreview, drawSlot, loadFrameAssets, releaseShot
 import type { CameraController } from './use-camera';
 import type { CaptureSounds } from './use-capture-sounds';
 
-export const SHOT_SECONDS = 7;
+export const SHOT_SECONDS = 10;
+const FINAL_COUNT_SECONDS = 5;
 const TRANSITION_MS = 650;
 type Phase = 'prepare' | 'shooting' | 'transition' | 'compose' | 'compose-error';
 
@@ -109,7 +110,7 @@ export default function CaptureSession({ frame, camera, sounds, demo, resumeFull
       if (deadline === null) deadline = now + SHOT_SECONDS * 1000;
       const seconds = Math.max(0, Math.ceil((deadline - now) / 1000));
       setRemaining(seconds);
-      if (seconds >= 1 && seconds <= 3 && seconds !== lastCue) {
+      if (seconds >= 1 && seconds <= FINAL_COUNT_SECONDS && seconds !== lastCue) {
         lastCue = seconds;
         play('countdown');
       }
@@ -162,7 +163,7 @@ export default function CaptureSession({ frame, camera, sounds, demo, resumeFull
           <canvas ref={liveCanvas} width={960} height={773} data-testid="live-preview" aria-label={phase === 'prepare' ? '카메라 미리보기' : '프레임이 적용된 카메라 미리보기'} />
           {!assets && !composing && <div className="viewfinder-message">{assetError ? '프레임을 불러올 수 없습니다.' : '프레임을 불러오는 중…'}</div>}
           {paused && <div className="viewfinder-message">촬영 일시 정지</div>}
-          {phase === 'shooting' && !paused && remaining <= 3 && <div className="final-count" aria-hidden="true">{Math.max(1, remaining)}</div>}
+          {phase === 'shooting' && !paused && remaining >= 1 && remaining <= FINAL_COUNT_SECONDS && <div className="final-count" aria-hidden="true">{remaining}</div>}
           {phase === 'transition' && <div className="shutter-flash" data-testid="shutter" aria-label="촬영 완료" />}
           {composing && <div className="compose-overlay" role="status">
             <span className="compose-percent">{Math.round(progress * 100)}<small>%</small></span>
