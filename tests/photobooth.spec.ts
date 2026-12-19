@@ -7,6 +7,19 @@ const manifest = JSON.parse(await readFile(new URL('../src/frame-manifest.json',
   slots: { x: number; y: number; width: number; height: number }[];
 }[];
 type Sample = { x: number; y: number; color: number[] };
+type CameraProbe = { requests: number; streams: MediaStream[] };
+
+async function cameraSnapshot(page: Page) {
+  return page.evaluate(() => {
+    const probe = (window as unknown as { justismCameraProbe: CameraProbe }).justismCameraProbe;
+    const video = document.querySelector<HTMLVideoElement>('.booth-camera-source');
+    return {
+      requests: probe.requests,
+      current: video?.srcObject ? probe.streams.indexOf(video.srcObject as MediaStream) : -1,
+      tracks: probe.streams.map((stream) => stream.getVideoTracks()[0].readyState),
+    };
+  });
+}
 
 async function samplesFor(frame: typeof manifest[number]) {
   const data = await readFile(new URL(`../public/frames/${frame.preview}`, import.meta.url));
@@ -42,12 +55,14 @@ async function samplesFor(frame: typeof manifest[number]) {
   });
 }
 
-async function select(page: Page, frame: typeof manifest[number]) {
+async function select(page: Page, frame: typeof manifest[number], first: boolean) {
   await page.getByRole('button', { name: new RegExp(frame.title) }).click();
   await expect(page.getByRole('button', { name: '카메라 켜기' })).toHaveCount(0);
   await expect(page.getByText('카메라 미리보기를 준비해 주세요.')).toHaveCount(0);
-  await expect(page.getByRole('alert')).toContainText('사용할 수 있는 카메라를 찾지 못했습니다.');
-  await page.getByRole('button', { name: '테스트 영상 사용' }).click();
+  if (first) {
+    await expect(page.getByRole('alert')).toContainText('사용할 수 있는 카메라를 찾지 못했습니다.');
+    await page.getByRole('button', { name: '테스트 영상 사용' }).click();
+  }
   await expect(page.getByRole('button', { name: '촬영 시작' })).toBeEnabled({ timeout: 25000 });
   await expect(page.getByRole('button', { name: '즉시 촬영' })).toBeEnabled();
 }
@@ -123,7 +138,9 @@ test('two editions: four real countdowns, retry, separate student profile and na
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.addInitScript(() => {
-    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: async () => { throw new DOMException('No test device', 'NotFoundError'); } } });
+    const probe: CameraProbe = { requests: 0, streams: [] };
+    (window as unknown as { justismCameraProbe: CameraProbe }).justismCameraProbe = probe;
+    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: async () => { probe.requests++; throw new DOMException('No test device', 'NotFoundError'); } } });
   });
   await page.goto(`${baseURL}#/booth`);
   await expect(page.getByRole('heading', { name: '프레임을 선택하세요.' })).toBeVisible();
@@ -132,7 +149,8 @@ test('two editions: four real countdowns, retry, separate student profile and na
   await page.screenshot({ path: info.outputPath('booth-selection.png') });
 
   for (const [i, frame] of manifest.entries()) {
-    await select(page, frame);
+    await select(page, frame, i === 0);
+    expect((await cameraSnapshot(page)).requests).toBe(1);
     await capture(page, frame, info);
     await page.getByLabel('학번').fill(id);
     await page.getByLabel('이름').fill(name);
@@ -167,6 +185,7 @@ test('two editions: four real countdowns, retry, separate student profile and na
     await expect(page.getByTestId('final-preview')).toHaveCount(0);
     await page.getByRole('button', { name: '다음 팀 촬영' }).click();
     await expect(page.getByRole('heading', { name: '프레임을 선택하세요.' })).toBeVisible();
+    expect((await cameraSnapshot(page)).requests).toBe(1);
   }
   await page.getByRole('link', { name: '학생 조회 화면' }).click();
   await expect(page.getByLabel('학번')).toHaveValue('');
@@ -225,7 +244,10 @@ test('camera denial, permission recovery, hidden page and camera restart preserv
   const page = await context.newPage();
   await page.addInitScript(() => {
     let deny = true;
+    const probe: CameraProbe = { requests: 0, streams: [] };
+    (window as unknown as { justismCameraProbe: CameraProbe }).justismCameraProbe = probe;
     navigator.mediaDevices.getUserMedia = async (constraints) => {
+      probe.requests++;
       if (deny) { deny = false; return Promise.reject(new DOMException('Test permission denial', 'NotAllowedError')); }
       if (constraints?.audio !== false || (constraints.video as MediaTrackConstraints)?.facingMode == null) throw new Error('Unexpected camera constraints');
       // A moving synthetic MediaStream exercises the same getUserMedia/video
@@ -233,6 +255,7 @@ test('camera denial, permission recovery, hidden page and camera restart preserv
       const canvas = document.createElement('canvas'); canvas.width = 800; canvas.height = 600;
       const context = canvas.getContext('2d')!;
       const stream = canvas.captureStream(25);
+      probe.streams.push(stream);
       function draw() {
         if (stream.getVideoTracks()[0].readyState === 'ended') return;
         context.fillStyle = '#348a90'; context.fillRect(0, 0, 800, 600);
@@ -246,6 +269,7 @@ test('camera denial, permission recovery, hidden page and camera restart preserv
   await page.goto(`${baseURL}#/booth`);
   await page.getByRole('button', { name: /Justism Standard/ }).click();
   await expect(page.getByRole('alert')).toContainText('카메라 권한이 꺼져 있습니다.');
+  expect((await cameraSnapshot(page)).requests).toBe(1);
   await page.getByRole('button', { name: '카메라 다시 연결' }).click();
   await expect(page.getByRole('button', { name: '촬영 시작' })).toBeEnabled({ timeout: 25000 });
   const constraints = await page.locator('video').evaluate((element) => {
@@ -253,6 +277,7 @@ test('camera denial, permission recovery, hidden page and camera restart preserv
     return { audio: stream.getAudioTracks().length, video: stream.getVideoTracks().length, inline: (element as HTMLVideoElement).playsInline };
   });
   expect(constraints).toEqual({ audio: 0, video: 1, inline: true });
+  expect(await cameraSnapshot(page)).toEqual({ requests: 2, current: 0, tracks: ['live'] });
   await page.getByRole('button', { name: '촬영 시작' }).click();
   await expect(page.getByTestId('countdown')).toHaveText('4초');
   await page.evaluate(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' }); document.dispatchEvent(new Event('visibilitychange')); });
@@ -262,16 +287,34 @@ test('camera denial, permission recovery, hidden page and camera restart preserv
   await expect(page.getByTestId('shot-count')).toHaveText('0 / 4');
   await page.evaluate(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' }); document.dispatchEvent(new Event('visibilitychange')); });
   await expect(page.getByTestId('countdown')).toHaveText('7초');
+  expect(await cameraSnapshot(page)).toEqual({ requests: 2, current: 0, tracks: ['live'] });
+  await expect(page.getByTestId('countdown')).toHaveText('4초');
+  // A paused preview must resume the existing live camera instead of asking
+  // for permission on every playback problem.
+  await page.locator('video').evaluate((element) => (element as HTMLVideoElement).pause());
+  await expect(page.getByText('촬영 일시 정지')).toBeVisible();
+  await page.getByRole('button', { name: '카메라 다시 연결' }).click();
+  await expect(page.getByRole('button', { name: '즉시 촬영' })).toBeEnabled();
+  expect(await cameraSnapshot(page)).toEqual({ requests: 2, current: 0, tracks: ['live'] });
+  await expect(page.getByTestId('countdown')).toHaveText('7초');
   await expect(page.getByTestId('countdown')).toHaveText('4초');
   await page.locator('video').evaluate((element) => { ((element as HTMLVideoElement).srcObject as MediaStream).getVideoTracks()[0].stop(); });
   await expect(page.getByText('촬영 일시 정지')).toBeVisible();
   await page.getByRole('button', { name: '카메라 다시 연결' }).click();
   await expect(page.getByTestId('countdown')).toHaveText('7초');
+  await expect.poll(() => cameraSnapshot(page)).toEqual({ requests: 3, current: 1, tracks: ['ended', 'live'] });
   await expect(page.getByTestId('shutter')).toBeAttached({ timeout: 10000 });
   await expect(page.getByTestId('shot-count')).toHaveText('1 / 4');
   await page.screenshot({ path: info.outputPath('camera-recovered.png') });
   await page.getByRole('button', { name: '촬영 취소' }).click();
   await expect(page.getByTestId('live-preview')).toHaveCount(0);
+  expect(await cameraSnapshot(page)).toEqual({ requests: 3, current: 1, tracks: ['ended', 'live'] });
+  await page.getByRole('button', { name: /Startup Edition/ }).click();
+  await expect(page.getByRole('button', { name: '촬영 시작' })).toBeEnabled({ timeout: 25000 });
+  expect(await cameraSnapshot(page)).toEqual({ requests: 3, current: 1, tracks: ['ended', 'live'] });
+  await page.getByRole('button', { name: '프레임 다시 선택' }).click();
+  await page.getByRole('link', { name: '학생 조회 화면' }).click();
+  await expect.poll(() => cameraSnapshot(page)).toEqual({ requests: 3, current: -1, tracks: ['ended', 'ended'] });
   await context.close();
 });
 
@@ -281,6 +324,8 @@ test('iPad fullscreen recovery and immediate shutter preserve all four slots', a
   const page = await context.newPage();
   await page.addInitScript(() => {
     let fullscreen: Element | null = null;
+    const probe: CameraProbe = { requests: 0, streams: [] };
+    (window as unknown as { justismCameraProbe: CameraProbe }).justismCameraProbe = probe;
     Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, value: true });
     Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => fullscreen });
     Element.prototype.requestFullscreen = async function () { fullscreen = this; document.dispatchEvent(new Event('fullscreenchange')); };
@@ -290,11 +335,13 @@ test('iPad fullscreen recovery and immediate shutter preserve all four slots', a
       if (event.target instanceof HTMLInputElement && fullscreen) void document.exitFullscreen();
     }, true);
     navigator.mediaDevices.getUserMedia = async () => {
+      probe.requests++;
       // Model a camera permission dialog interrupting native fullscreen.
       if (fullscreen) await document.exitFullscreen();
       const canvas = document.createElement('canvas'); canvas.width = 800; canvas.height = 600;
       const context = canvas.getContext('2d')!;
       const stream = canvas.captureStream(25);
+      probe.streams.push(stream);
       const draw = () => {
         if (stream.getVideoTracks()[0].readyState === 'ended') return;
         context.fillStyle = '#348a90'; context.fillRect(0, 0, 800, 600);
@@ -318,6 +365,7 @@ test('iPad fullscreen recovery and immediate shutter preserve all four slots', a
   await expect(paused).toBeVisible();
   const instant = page.getByRole('button', { name: '즉시 촬영' });
   await expect(instant).toBeEnabled({ timeout: 25000 });
+  expect(await cameraSnapshot(page)).toEqual({ requests: 1, current: 0, tracks: ['live'] });
   await expect(page.locator('.capture-controls button')).toHaveCount(2);
   const bounds = await instant.boundingBox();
   expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(768 + 1);
@@ -356,6 +404,18 @@ test('iPad fullscreen recovery and immediate shutter preserve all four slots', a
   await expect(page.getByRole('heading', { name: '촬영 완료!' })).toBeVisible({ timeout: 85000 });
   await expect(page.getByTestId('final-preview')).toBeVisible();
   await expect(active).toBeVisible();
+  expect(await cameraSnapshot(page)).toEqual({ requests: 1, current: 0, tracks: ['live'] });
+
+  await page.getByRole('button', { name: '다시 촬영하기' }).click();
+  await expect(instant).toBeEnabled({ timeout: 25000 });
+  expect(await cameraSnapshot(page)).toEqual({ requests: 1, current: 0, tracks: ['live'] });
+  for (let cut = 1; cut <= 4; cut++) {
+    await expect(instant).toBeEnabled();
+    await instant.click();
+    await expect(page.getByTestId('shot-count')).toHaveText(`${cut} / 4`);
+  }
+  await expect(page.getByRole('heading', { name: '촬영 완료!' })).toBeVisible({ timeout: 85000 });
+  expect(await cameraSnapshot(page)).toEqual({ requests: 1, current: 0, tracks: ['live'] });
 
   await page.getByRole('button', { name: '학번 입력', exact: true }).click();
   const keypad = page.getByRole('group', { name: '학번 숫자 키패드' });
@@ -374,20 +434,77 @@ test('iPad fullscreen recovery and immediate shutter preserve all four slots', a
   await page.getByRole('button', { name: '사진 저장하기' }).click();
   await expect(page.getByRole('heading', { name: '사진 저장 완료!' })).toBeVisible({ timeout: 25000 });
   await expect(active).toBeVisible();
+  expect(await cameraSnapshot(page)).toEqual({ requests: 1, current: 0, tracks: ['live'] });
   await active.click();
   await expect(page.getByRole('button', { name: '전체 화면 전환' })).toBeVisible();
   await page.getByRole('button', { name: '다음 팀 촬영' }).click();
   await expect(page.getByRole('heading', { name: '프레임을 선택하세요.' })).toBeVisible();
   await expect(page.getByRole('button', { name: '전체 화면 전환' })).toBeVisible();
+  await page.getByRole('button', { name: /Startup Edition/ }).click();
+  await expect(instant).toBeEnabled({ timeout: 25000 });
+  expect(await cameraSnapshot(page)).toEqual({ requests: 1, current: 0, tracks: ['live'] });
+  await page.getByRole('button', { name: '프레임 다시 선택' }).click();
+  expect(await cameraSnapshot(page)).toEqual({ requests: 1, current: 0, tracks: ['live'] });
   await enter();
   await page.getByRole('link', { name: '학생 조회 화면' }).click();
   await expect(page.getByLabel('학번')).toBeVisible();
   await expect.poll(() => page.evaluate(() => document.fullscreenElement === null)).toBe(true);
+  await expect.poll(() => cameraSnapshot(page)).toEqual({ requests: 1, current: -1, tracks: ['ended'] });
   await expect(page.locator('link[rel="manifest"]')).toHaveCount(0);
   await page.getByLabel('학번').fill('00987');
   await page.getByLabel('이름').fill('전체화면검수');
   await page.getByRole('button', { name: '내 사진 찾기' }).click();
   await expect(page.getByRole('heading', { name: '내 사진 1장' })).toBeVisible();
+  await context.close();
+});
+
+test('one pending camera request survives frame changes and is released on exit', async ({ browser, browserName, baseURL }) => {
+  test.skip(browserName !== 'chromium', 'Synthetic MediaStream permission fixture');
+  const context = await browser.newContext({ viewport: { width: 1024, height: 768 } });
+  const page = await context.newPage();
+  await page.addInitScript(() => {
+    const probe: CameraProbe = { requests: 0, streams: [] };
+    const state = window as unknown as { justismCameraProbe: CameraProbe; justismGrantCamera: () => void };
+    state.justismCameraProbe = probe;
+    navigator.mediaDevices.getUserMedia = () => new Promise<MediaStream>((resolve) => {
+      probe.requests++;
+      state.justismGrantCamera = () => {
+        const canvas = document.createElement('canvas'); canvas.width = 800; canvas.height = 600;
+        const ctx = canvas.getContext('2d')!;
+        const stream = canvas.captureStream(25);
+        probe.streams.push(stream);
+        const draw = () => {
+          if (stream.getVideoTracks()[0].readyState === 'ended') return;
+          ctx.fillStyle = '#348a90'; ctx.fillRect(0, 0, 800, 600);
+          ctx.fillStyle = '#fcbe41'; ctx.fillRect(120 + Math.sin(performance.now() / 500) * 80, 120, 180, 180);
+          requestAnimationFrame(draw);
+        };
+        draw();
+        resolve(stream);
+      };
+    });
+  });
+  const grant = () => page.evaluate(() => (window as unknown as { justismGrantCamera: () => void }).justismGrantCamera());
+  await page.goto(`${baseURL}#/booth`);
+  await page.getByRole('button', { name: /Justism Standard/ }).click();
+  await expect.poll(async () => (await cameraSnapshot(page)).requests).toBe(1);
+  await page.getByRole('button', { name: '프레임 다시 선택' }).click();
+  await page.getByRole('button', { name: /Startup Edition/ }).click();
+  expect((await cameraSnapshot(page)).requests).toBe(1);
+  await grant();
+  await expect(page.getByRole('button', { name: '촬영 시작' })).toBeEnabled({ timeout: 25000 });
+  expect(await cameraSnapshot(page)).toEqual({ requests: 1, current: 0, tracks: ['live'] });
+  await page.getByRole('button', { name: '프레임 다시 선택' }).click();
+  await page.getByRole('link', { name: '학생 조회 화면' }).click();
+  await expect.poll(() => cameraSnapshot(page)).toEqual({ requests: 1, current: -1, tracks: ['ended'] });
+
+  await page.goBack();
+  await page.getByRole('button', { name: /Justism Standard/ }).click();
+  await expect.poll(async () => (await cameraSnapshot(page)).requests).toBe(2);
+  await page.getByRole('button', { name: '프레임 다시 선택' }).click();
+  await page.getByRole('link', { name: '학생 조회 화면' }).click();
+  await grant();
+  await expect.poll(() => cameraSnapshot(page)).toEqual({ requests: 2, current: -1, tracks: ['ended', 'ended'] });
   await context.close();
 });
 

@@ -8,6 +8,7 @@ import { assetUrl, frames, type Frame } from './frames';
 import { emptyIdentity, IdentityFields } from './IdentityFields';
 import { Brand, DemoNotice, Retention, useEventStatus } from './ui';
 import { useBoothFullscreen } from './use-booth-fullscreen';
+import { useCamera } from './use-camera';
 
 function ChooseFrame({ onSelect, status, statusError, onRetry }: {
   onSelect: (frame: Frame) => void; status: EventStatus | null; statusError: string; onRetry: () => void;
@@ -90,6 +91,8 @@ export default function Booth() {
   const [done, setDone] = useState(false);
   const { status, statusError, retry } = useEventStatus();
   const fullscreen = useBoothFullscreen();
+  const cameraVideo = useRef<HTMLVideoElement>(null);
+  const camera = useCamera(cameraVideo, fullscreen.markCameraRequest);
 
   useEffect(() => {
     const manifest = document.createElement('link');
@@ -102,6 +105,11 @@ export default function Booth() {
   const onFinished = useCallback((composite: Composite) => setResult(composite), []);
   const reset = useCallback(() => { setFrame(null); setResult(null); setDone(false); }, []);
   const onSaved = useCallback(() => { setResult(null); setFrame(null); setDone(true); }, []);
+  const selectFrame = (selected: Frame) => {
+    if (camera.state === 'idle') void camera.connect();
+    else void camera.resume();
+    setFrame(selected);
+  };
 
   useEffect(() => {
     if (!done) return;
@@ -110,6 +118,7 @@ export default function Booth() {
   }, [done, reset]);
 
   return <div className="booth-page">
+    <video className="booth-camera-source" ref={cameraVideo} muted playsInline aria-hidden="true" />
     <header className="booth-header"><Brand booth />
       <div className="booth-header-actions">
         {!frame && !done && <a className="text-button" href="#/">학생 조회 화면</a>}
@@ -118,8 +127,8 @@ export default function Booth() {
     </header>
     <DemoNotice />
     {done ? <section className="booth-content completion-panel" role="status"><div className="completion-icon" aria-hidden="true">✓</div><h1>사진 저장 완료!</h1><p>등록한 학번과 이름으로 언제든 사진을 찾아보세요.</p><button className="button primary" onClick={() => { fullscreen.resume(); reset(); }}>다음 팀 촬영 <span aria-hidden="true">→</span></button></section> :
-      !frame ? <ChooseFrame onSelect={setFrame} status={status} statusError={statusError} onRetry={retry} /> :
-      result ? <Review frame={frame} result={result} status={status} useKeypad={fullscreen.useKeypad} resumeFullscreen={fullscreen.resume} onRetake={() => setResult(null)} onSaved={onSaved} /> :
-      <CaptureSession frame={frame} demo={apiMode === 'demo'} resumeFullscreen={fullscreen.resume} onCameraRequestChange={fullscreen.markCameraRequest} onCancel={() => { fullscreen.resume(); reset(); }} onFinished={onFinished} />}
+      !frame ? <ChooseFrame onSelect={selectFrame} status={status} statusError={statusError} onRetry={retry} /> :
+      result ? <Review frame={frame} result={result} status={status} useKeypad={fullscreen.useKeypad} resumeFullscreen={fullscreen.resume} onRetake={() => { void camera.resume(); setResult(null); }} onSaved={onSaved} /> :
+      <CaptureSession frame={frame} camera={camera} demo={apiMode === 'demo'} resumeFullscreen={fullscreen.resume} onCancel={() => { fullscreen.resume(); reset(); }} onFinished={onFinished} />}
   </div>;
 }

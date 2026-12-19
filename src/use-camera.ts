@@ -1,8 +1,24 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 
-type Source = { stream: MediaStream; release?: () => void } | { canvas: HTMLCanvasElement; updatedAt: () => number; release: () => void };
+type Source = ({ stream: MediaStream; release?: () => void } | { canvas: HTMLCanvasElement; updatedAt: () => number; release: () => void }) & { demo: boolean };
 type CameraState = 'idle' | 'requesting' | 'active' | 'error';
+
+const disconnectedMessage = '카메라 연결이 중단되었습니다. 다시 연결해 주세요.';
+
+function isLive(source: Source) {
+  return 'canvas' in source ? source.canvas.width > 0 : source.stream.getVideoTracks()[0]?.readyState === 'live';
+}
+
+function disposeSource(source: Source) {
+  if ('stream' in source) {
+    for (const track of source.stream.getTracks()) {
+      track.onended = null; track.onmute = null; track.onunmute = null;
+      track.stop();
+    }
+  }
+  source.release?.();
+}
 
 function testSource(): Source {
   const canvas = document.createElement('canvas');
@@ -32,16 +48,16 @@ function testSource(): Source {
   // Some desktop test engines have canvas drawing but no captureStream API.
   // Feed the same synthetic pixels directly in local demo mode in that case.
   if (typeof canvas.captureStream === 'function') {
-    try { return { stream: canvas.captureStream(30), release }; } catch { /* use the canvas directly */ }
+    try { return { stream: canvas.captureStream(30), release, demo: true }; } catch { /* use the canvas directly */ }
   }
-  return { canvas, updatedAt: () => updated, release };
+  return { canvas, updatedAt: () => updated, release, demo: true };
 }
 
 async function cameraSource(): Promise<Source> {
   if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
     throw new Error('카메라를 사용하려면 HTTPS 또는 로컬 주소에서 접속해 주세요.');
   }
-  return { stream: await navigator.mediaDevices.getUserMedia({
+  return { demo: false, stream: await navigator.mediaDevices.getUserMedia({
     audio: false,
     video: { facingMode: { ideal: 'user' }, width: { ideal: 1920, max: 2560 }, height: { ideal: 1080, max: 1920 } },
   }) };
@@ -56,12 +72,15 @@ function cameraError(error: unknown) {
   return error instanceof Error ? error.message : '카메라를 연결하지 못했습니다. 다시 시도해 주세요.';
 }
 
-export function useCamera(videoRef: RefObject<HTMLVideoElement | null>) {
+export function useCamera(videoRef: RefObject<HTMLVideoElement | null>, onRequestChange: (pending: boolean) => void) {
   const [state, setState] = useState<CameraState>('idle');
   const [ready, setReady] = useState(false);
   const [error, setError] = useState('');
   const source = useRef<Source | null>(null);
   const generation = useRef(0);
+  const playAttempt = useRef(0);
+  const requesting = useRef(false);
+  const recovery = useRef<{ source: Source; at: number } | null>(null);
   const lastFrame = useRef(-Infinity);
   const interruption = useRef(0);
   const mounted = useRef(true);
@@ -91,103 +110,144 @@ export function useCamera(videoRef: RefObject<HTMLVideoElement | null>) {
   const release = useCallback(() => {
     const current = source.current;
     source.current = null;
-    if (current) {
-      if ('stream' in current) {
-        for (const track of current.stream.getTracks()) {
-          track.onended = null; track.onmute = null; track.onunmute = null;
-          track.stop();
-        }
-      }
-      current.release?.();
-    }
+    recovery.current = null;
+    playAttempt.current++;
+    if (current) disposeSource(current);
     const video = videoRef.current;
     if (video) { video.pause(); video.srcObject = null; }
     invalidate();
   }, [videoRef, invalidate]);
 
-  const stop = useCallback(() => {
-    generation.current++;
-    release();
-    if (mounted.current) { setState('idle'); setError(''); }
-  }, [release]);
+  const disconnected = useCallback(() => {
+    invalidate();
+    if (mounted.current) { setState('error'); setError(disconnectedMessage); }
+  }, [invalidate]);
 
-  const connect = useCallback(async (demo = false) => {
-    const id = ++generation.current;
-    release();
-    setState('requesting'); setError('');
-    try {
-      const next = demo ? testSource() : await cameraSource();
-      if (!mounted.current || generation.current !== id || !videoRef.current) {
-        if ('stream' in next) next.stream.getTracks().forEach((track) => track.stop());
-        next.release?.(); return;
-      }
-      source.current = next;
-      if ('canvas' in next) { setState('active'); return; }
-      const track = next.stream.getVideoTracks()[0];
-      track.onmute = invalidate;
-      track.onunmute = invalidate;
-      track.onended = () => { invalidate(); setState('error'); setError('카메라 연결이 중단되었습니다. 다시 연결해 주세요.'); };
-      const video = videoRef.current;
+  // Reuse the live stream even if the browser suspends its video element.
+  // Resuming or reattaching playback never requests camera permission again.
+  const resume = useCallback(async (reattach = false) => {
+    const current = source.current;
+    const video = videoRef.current;
+    if (!current || !mounted.current || !video) return;
+    if (!isLive(current)) { disconnected(); return; }
+    const attempt = ++playAttempt.current;
+    setState('active'); setError('');
+    if ('canvas' in current) return;
+    if (reattach || video.srcObject !== current.stream) {
+      if (reattach) { video.pause(); video.srcObject = null; }
       video.muted = true;
       video.playsInline = true;
-      video.srcObject = next.stream;
-      // play() can remain pending when a connected camera provides no frames.
-      // Expose the retry control while waiting for real video readiness.
-      setState('active');
-      await video.play();
-    } catch (problem) {
-      if (mounted.current && generation.current === id) {
-        release(); setState('error'); setError(cameraError(problem));
+      video.srcObject = current.stream;
+      invalidate();
+    }
+    if (canCapture()) return;
+    try { await video.play(); }
+    catch {
+      if (mounted.current && playAttempt.current === attempt && source.current === current) {
+        setState('error'); setError('카메라 영상을 재생하지 못했습니다. 다시 연결해 주세요.');
       }
     }
-  }, [videoRef, invalidate, release]);
+  }, [videoRef, disconnected, invalidate, canCapture]);
+
+  const connect = useCallback(async (demo = false) => {
+    if (!mounted.current || requesting.current || !videoRef.current) return;
+    const current = source.current;
+    if (current && current.demo === demo && isLive(current)) {
+      if (canCapture()) { await resume(); return; }
+      // First try the same stream. A second explicit retry after a sustained
+      // failure may open a fresh camera connection to recover a stuck device.
+      if (recovery.current?.source !== current) {
+        recovery.current = { source: current, at: performance.now() };
+        await resume(true);
+        return;
+      }
+      if (performance.now() - recovery.current.at < 5000) return;
+    }
+    const id = ++generation.current;
+    requesting.current = true;
+    release();
+    setState('requesting'); setError('');
+    onRequestChange(!demo);
+    let next: Source;
+    try {
+      next = demo ? testSource() : await cameraSource();
+    } catch (problem) {
+      if (mounted.current && generation.current === id) {
+        setState('error'); setError(cameraError(problem));
+      }
+      return;
+    } finally {
+      if (generation.current === id) { requesting.current = false; onRequestChange(false); }
+    }
+    if (!mounted.current || generation.current !== id || !videoRef.current) { disposeSource(next); return; }
+    source.current = next;
+    if ('stream' in next) {
+      const track = next.stream.getVideoTracks()[0];
+      if (!track) { release(); disconnected(); return; }
+      track.onmute = invalidate;
+      track.onunmute = invalidate;
+      track.onended = disconnected;
+    }
+    await resume();
+  }, [videoRef, canCapture, resume, release, disconnected, invalidate, onRequestChange]);
 
   useEffect(() => {
     mounted.current = true;
     const video = videoRef.current;
     if (!video) return;
     let callbackId = 0;
-    let animationId = 0;
     let previousTime = -1;
+    let previousFrames = 0;
     if (typeof video.requestVideoFrameCallback === 'function') {
       const frame = () => {
         if (document.visibilityState === 'visible' && !video.paused) lastFrame.current = performance.now();
         callbackId = video.requestVideoFrameCallback(frame);
       };
       callbackId = video.requestVideoFrameCallback(frame);
-    } else {
-      const frame = () => {
-        if (video.currentTime !== previousTime && document.visibilityState === 'visible' && !video.paused) {
-          lastFrame.current = performance.now(); previousTime = video.currentTime;
-        }
-        animationId = requestAnimationFrame(frame);
-      };
-      animationId = requestAnimationFrame(frame);
     }
     const visibility = () => {
       invalidate();
-      const current = source.current;
-      if (document.visibilityState === 'visible' && current && 'stream' in current && current.stream.active) {
-        void video.play().catch(() => {
-          setState('error'); setError('카메라 영상을 다시 연결해 주세요.');
-        });
-      }
+      if (document.visibilityState === 'visible') void resume();
     };
+    const resumeIfPaused = () => { if (document.visibilityState === 'visible' && video.paused) void resume(); };
     const events = ['pause', 'waiting', 'stalled', 'emptied'];
     events.forEach((event) => video.addEventListener(event, invalidate));
     document.addEventListener('visibilitychange', visibility);
-    const watch = setInterval(() => setReady(canCapture()), 100);
+    document.addEventListener('fullscreenchange', resumeIfPaused);
+    document.addEventListener('webkitfullscreenchange', resumeIfPaused);
+    const watch = setInterval(() => {
+      // Some browsers throttle compositor callbacks for a hidden source video.
+      // Prefer decoded-frame progress, with advancing media time for engines
+      // that do not report frame counts for MediaStreams.
+      const mediaTime = video.currentTime;
+      const frames = video.getVideoPlaybackQuality?.().totalVideoFrames ?? 0;
+      const advanced = frames > 0 ? frames !== previousFrames : mediaTime !== previousTime;
+      const now = performance.now();
+      if (advanced && document.visibilityState === 'visible' && !video.paused &&
+          video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && now - lastFrame.current > 250) lastFrame.current = now;
+      previousTime = mediaTime;
+      previousFrames = frames;
+      const available = canCapture();
+      if (available) recovery.current = null;
+      setReady(available);
+    }, 100);
     return () => {
       mounted.current = false;
       generation.current++;
+      requesting.current = false;
+      onRequestChange(false);
       if (callbackId) video.cancelVideoFrameCallback(callbackId);
-      cancelAnimationFrame(animationId);
       clearInterval(watch);
       events.forEach((event) => video.removeEventListener(event, invalidate));
       document.removeEventListener('visibilitychange', visibility);
+      document.removeEventListener('fullscreenchange', resumeIfPaused);
+      document.removeEventListener('webkitfullscreenchange', resumeIfPaused);
       release();
+      if (video.srcObject) { video.pause(); video.srcObject = null; }
     };
-  }, [videoRef, invalidate, canCapture, release]);
+  }, [videoRef, invalidate, canCapture, resume, release, onRequestChange]);
 
-  return { state, ready, error, connect, stop, canCapture, currentImage, invalidate, interruption };
+  return { state, ready, error, connect, resume, canCapture, currentImage, invalidate, interruption };
 }
+
+export type CameraController = ReturnType<typeof useCamera>;

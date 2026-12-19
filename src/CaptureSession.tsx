@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { composePhoto, type Composite } from './composite';
 import { captureFrame, drawSlot, loadFrameAssets, releaseShots, type Frame, type FrameAssets } from './frames';
-import { useCamera } from './use-camera';
+import type { CameraController } from './use-camera';
 
 export const SHOT_SECONDS = 7;
 const TRANSITION_MS = 650;
@@ -16,8 +16,8 @@ function SlotPreview({ assets, index, shot }: { assets: FrameAssets; index: numb
   return <canvas ref={canvas} width={180} height={145} aria-hidden="true" />;
 }
 
-export default function CaptureSession({ frame, demo, resumeFullscreen, onCameraRequestChange, onCancel, onFinished }: {
-  frame: Frame; demo: boolean; resumeFullscreen: () => void; onCameraRequestChange: (pending: boolean) => void; onCancel: () => void; onFinished: (result: Composite) => void;
+export default function CaptureSession({ frame, camera, demo, resumeFullscreen, onCancel, onFinished }: {
+  frame: Frame; camera: CameraController; demo: boolean; resumeFullscreen: () => void; onCancel: () => void; onFinished: (result: Composite) => void;
 }) {
   const [assets, setAssets] = useState<FrameAssets | null>(null);
   const [assetError, setAssetError] = useState('');
@@ -29,29 +29,16 @@ export default function CaptureSession({ frame, demo, resumeFullscreen, onCamera
   const [composeError, setComposeError] = useState('');
   const [cameraStalled, setCameraStalled] = useState(false);
   const shots = useRef<HTMLCanvasElement[]>([]);
-  const video = useRef<HTMLVideoElement>(null);
   const liveCanvas = useRef<HTMLCanvasElement>(null);
-  const camera = useCamera(video);
-  const { canCapture, currentImage, invalidate, interruption, stop, connect } = camera;
+  const { canCapture, currentImage, invalidate, interruption, connect } = camera;
   const index = phase === 'transition' ? Math.max(0, completed - 1) : Math.min(completed, 3);
 
-  const connectCamera = useCallback((testVideo = false) => {
-    onCameraRequestChange(true);
-    void connect(testVideo);
-  }, [connect, onCameraRequestChange]);
-
   useEffect(() => {
-    connectCamera();
-    return () => onCameraRequestChange(false);
-  }, [connectCamera, onCameraRequestChange]);
-
-  useEffect(() => {
-    if (camera.state === 'active' || camera.state === 'error') onCameraRequestChange(false);
     setCameraStalled(false);
     if (camera.state !== 'active' || camera.ready) return;
     const timer = setTimeout(() => setCameraStalled(true), 5000);
     return () => clearTimeout(timer);
-  }, [camera.state, camera.ready, onCameraRequestChange]);
+  }, [camera.state, camera.ready]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -123,11 +110,11 @@ export default function CaptureSession({ frame, demo, resumeFullscreen, onCamera
   useEffect(() => {
     if (phase !== 'transition') return;
     const timer = setTimeout(() => {
-      if (completed === 4) { stop(); setPhase('compose'); }
+      if (completed === 4) setPhase('compose');
       else { setRemaining(SHOT_SECONDS); setPhase('shooting'); }
     }, TRANSITION_MS);
     return () => clearTimeout(timer);
-  }, [phase, completed, stop]);
+  }, [phase, completed]);
 
   useEffect(() => {
     if (phase !== 'compose' || !assets) return;
@@ -157,7 +144,6 @@ export default function CaptureSession({ frame, demo, resumeFullscreen, onCamera
     <div className={`capture-grid ${composing ? 'is-composing' : ''}`}>
       <div className="camera-column">
         <div className="viewfinder" style={{ aspectRatio: `${frame.slots[0].width} / ${frame.slots[0].height}` }}>
-          <video ref={video} muted autoPlay playsInline aria-hidden="true" />
           <canvas ref={liveCanvas} width={960} height={773} data-testid="live-preview" aria-label="프레임이 적용된 카메라 미리보기" />
           {!assets && !composing && <div className="viewfinder-message">{assetError ? '프레임을 불러올 수 없습니다.' : '프레임을 불러오는 중…'}</div>}
           {paused && <div className="viewfinder-message">촬영 일시 정지</div>}
@@ -176,8 +162,8 @@ export default function CaptureSession({ frame, demo, resumeFullscreen, onCamera
           {assetError && <div className="notice error" role="alert">{assetError}<button className="text-button" onClick={() => setAssetAttempt((value) => value + 1)}>프레임 다시 불러오기</button></div>}
           {camera.error && <p className="notice error" role="alert">{camera.error}</p>}
           {reconnect && <div className="button-row">
-            <button className="button secondary" type="button" onClick={() => connectCamera()}>카메라 다시 연결</button>
-            {demo && <button className="button secondary" type="button" onClick={() => connectCamera(true)}>테스트 영상 사용</button>}
+            <button className="button secondary" type="button" onClick={() => void connect()}>카메라 다시 연결</button>
+            {demo && <button className="button secondary" type="button" onClick={() => void connect(true)}>테스트 영상 사용</button>}
           </div>}
           {phase === 'prepare' && <button className="button primary" type="button" disabled={!canShoot} onClick={() => { resumeFullscreen(); setPhase('shooting'); }}>촬영 시작 <span aria-hidden="true">→</span></button>}
           {shooting && <div className="timer-line"><span>{paused ? '현재 컷부터 다시 시작합니다.' : phase === 'transition' ? '찰칵! 다음 컷을 준비합니다.' : '포즈를 취해 주세요!'}</span><strong role="timer" data-testid="countdown">{paused ? SHOT_SECONDS : phase === 'transition' ? '✓' : remaining}<small>{phase !== 'transition' && '초'}</small></strong></div>}
