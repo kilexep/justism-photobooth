@@ -34,9 +34,9 @@ const bucket = admin.storage.from('justism-photos');
 
 const store: PhotoStore = {
   async reserve(input: Reservation) {
-    const { data, error } = await admin.rpc('justism_reserve_photo', {
+    const { data, error } = await admin.rpc('justism_reserve_student_photo', {
       p_request_id: input.requestId, p_fingerprint: input.fingerprint,
-      p_frame: input.frame, p_expires_at: input.expiresAt,
+      p_frame: input.frame, p_student_lookup_key: input.studentLookupKey, p_expires_at: input.expiresAt,
     });
     if (error) throw error;
     return data.length ? record(data[0]) : null;
@@ -45,15 +45,15 @@ const store: PhotoStore = {
     const { error } = await bucket.upload(key, file, { upsert: true, contentType: 'image/jpeg', cacheControl: '0' });
     if (error) throw error;
   },
-  async commit(requestId, fingerprint, lookupKey) {
-    const { data, error } = await admin.rpc('justism_commit_photo', {
-      p_request_id: requestId, p_fingerprint: fingerprint, p_lookup_key: lookupKey,
+  async commit(requestId, fingerprint) {
+    const { data, error } = await admin.rpc('justism_commit_student_photo', {
+      p_request_id: requestId, p_fingerprint: fingerprint,
     });
     if (error) throw error;
     return data.length ? record(data[0]) : null;
   },
   async lookup(lookupKey) {
-    const { data, error } = await admin.rpc('justism_lookup', { p_lookup_key: lookupKey });
+    const { data, error } = await admin.rpc('justism_lookup_student_photos', { p_student_lookup_key: lookupKey });
     if (error) throw error;
     return data.map(record);
   },

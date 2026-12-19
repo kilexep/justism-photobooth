@@ -8,6 +8,34 @@ const manifest = JSON.parse(await readFile(new URL('../src/frame-manifest.json',
 }[];
 type Sample = { x: number; y: number; color: number[] };
 type CameraProbe = { requests: number; streams: MediaStream[] };
+type PlayedSound = { sound: string; time: number; state: AudioContextState | 'media' };
+
+function installCaptureAudioProbe() {
+  const played: PlayedSound[] = [];
+  (window as unknown as { justismPlayed: PlayedSound[] }).justismPlayed = played;
+  if (typeof AudioBufferSourceNode !== 'undefined') {
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (...args: Parameters<typeof start>) {
+      start.apply(this, args);
+      const duration = this.buffer?.duration ?? 0;
+      if (duration >= .1) {
+        const sound = duration < .17 ? 'countdown' : duration < .25 ? 'shutter' : duration < 1 ? 'button' : 'airhorn';
+        played.push({ sound, time: performance.now(), state: this.context.state });
+      }
+    };
+  }
+  const play = HTMLMediaElement.prototype.play;
+  HTMLMediaElement.prototype.play = function () {
+    if (!(this instanceof HTMLAudioElement)) return play.call(this);
+    const sound = new URL(this.src).pathname.split('/').pop()!.replace('.wav', '');
+    return play.call(this).then(() => {
+      if (sound !== 'silence') played.push({ sound, time: performance.now(), state: 'media' });
+    });
+  };
+}
+
+const playedSounds = (page: Page) => page.evaluate(() => (window as unknown as { justismPlayed: PlayedSound[] }).justismPlayed);
+const soundNames = async (page: Page) => (await playedSounds(page)).map((sound) => sound.sound);
 
 async function cameraSnapshot(page: Page) {
   return page.evaluate(() => {
@@ -121,8 +149,9 @@ async function capture(page: Page, frame: typeof manifest[number], info: TestInf
   console.log(`${frame.id} intervals: ${timing.shutters.map((value, index) => Math.round(value - timing.starts[index + 1])).join(', ')} ms`);
   await expect(page.getByRole('heading', { name: '촬영 완료!' })).toBeVisible({ timeout: 85000 });
   await expect(page.getByTestId('final-preview')).toBeVisible();
+  await expect(page.getByTestId('confetti')).toBeVisible();
   await page.screenshot({ path: info.outputPath(`${frame.id}-review.png`) });
-  expect(await page.locator('input').count()).toBe(2);
+  expect(await page.locator('input').count()).toBe(1);
 }
 
 async function checkDownloaded(file: string, frame: typeof manifest[number]) {
@@ -143,7 +172,6 @@ test('two editions: four real countdowns, retry, separate student profile and na
   const context = await browser.newContext({ viewport: { width: 1194, height: 834 }, acceptDownloads: true });
   const page = await context.newPage();
   const id = browserName === 'chromium' ? '00123' : '00456';
-  const name = browserName === 'chromium' ? '테스트가' : '웹킷테스트';
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.addInitScript(() => {
@@ -162,7 +190,6 @@ test('two editions: four real countdowns, retry, separate student profile and na
     expect((await cameraSnapshot(page)).requests).toBe(1);
     await capture(page, frame, info);
     await page.getByLabel('학번').fill(id);
-    await page.getByLabel('이름').fill(name);
     if (i === 0 && browserName === 'chromium') {
       await context.setOffline(true);
       await page.getByRole('button', { name: '사진 저장하기' }).click();
@@ -176,7 +203,7 @@ test('two editions: four real countdowns, retry, separate student profile and na
         const body = route.request().postDataBuffer();
         expect(body).not.toBeNull();
         const form = await new Response(body!, { headers: { 'Content-Type': route.request().headers()['content-type'] } }).formData();
-        expect(Array.from(form.keys()).sort()).toEqual(['frame', 'name', 'photo', 'preview', 'requestId', 'studentId']);
+        expect(Array.from(form.keys()).sort()).toEqual(['frame', 'photo', 'preview', 'requestId', 'studentId']);
         const response = await route.fetch();
         expect(response.status()).toBe(200);
         await route.abort('failed');
@@ -207,20 +234,18 @@ test('two editions: four real countdowns, retry, separate student profile and na
   const student = await mobile.newPage();
   await student.goto(baseURL!);
   await student.reload(); // project-path refresh
-  await expect(student.locator('input')).toHaveCount(2);
+  await expect(student.locator('input')).toHaveCount(1);
   await expect(student.getByText('저스트 포토부스', { exact: true })).toBeVisible();
-  await expect(student.getByText('부스에서 찍은 사진을 학번과 이름으로 찾고 고화질로 저장하세요.', { exact: true })).toBeVisible();
+  await expect(student.getByText('부스에서 찍은 사진을 학번으로 찾고 고화질로 저장하세요.', { exact: true })).toBeVisible();
   await expect(student.getByText('등록한 학번과 이름이 일치하는 사진을 조회할 수 있습니다. 두 정보를 아는 사람도 사진을 받을 수 있으니 유의해 주세요.')).toHaveCount(0);
   await student.screenshot({ path: info.outputPath('student-mobile.png'), fullPage: true });
   await student.getByLabel('학번').fill(String(Number(id)));
-  await student.getByLabel('이름').fill(name);
   await student.getByRole('button', { name: '내 사진 찾기' }).click();
   await expect(student.getByRole('heading', { name: '사진을 찾지 못했어요.' })).toBeVisible();
-  await student.getByLabel('학번').fill(id);
-  await student.getByLabel('이름').fill('다른이름');
+  await student.getByLabel('학번').fill('987654321');
   await student.getByRole('button', { name: '내 사진 찾기' }).click();
   await expect(student.getByRole('heading', { name: '사진을 찾지 못했어요.' })).toBeVisible();
-  await student.getByLabel('이름').fill(` ${name.normalize('NFD')} `);
+  await student.getByLabel('학번').fill(` ${id} `);
   await student.getByRole('button', { name: '내 사진 찾기' }).click();
   await expect(student.getByRole('heading', { name: '내 사진 2장' })).toBeVisible();
   await expect(student.locator('.result-image img')).toHaveCount(2);
@@ -446,9 +471,15 @@ test('iPad fullscreen recovery and immediate shutter preserve all four slots', a
   const reviewSize = await page.evaluate(() => ({ viewport: innerHeight, content: document.documentElement.scrollHeight }));
   expect(reviewSize.content).toBeLessThanOrEqual(reviewSize.viewport + 2);
   await keypad.getByRole('button', { name: '완료', exact: true }).click();
-  await page.getByLabel('이름').click();
+  await expect(page.getByLabel('이름')).toHaveCount(0);
+  await expect(active).toBeVisible();
+  // A system orientation interruption may still exit fullscreen. Saving
+  // with the student-number keypad must restore the requested fullscreen.
+  await page.evaluate(async () => {
+    window.dispatchEvent(new Event('orientationchange'));
+    await document.exitFullscreen();
+  });
   await expect(paused).toBeVisible();
-  await page.getByLabel('이름').fill('전체화면검수');
   await page.getByRole('button', { name: '사진 저장하기' }).click();
   await expect(page.getByRole('heading', { name: '사진 저장 완료!' })).toBeVisible({ timeout: 25000 });
   await expect(active).toBeVisible();
@@ -471,7 +502,6 @@ test('iPad fullscreen recovery and immediate shutter preserve all four slots', a
   await expect.poll(() => cameraSnapshot(page)).toEqual({ requests: 1, current: -1, tracks: ['ended'] });
   await expect(page.locator('link[rel="manifest"]')).toHaveCount(0);
   await page.getByLabel('학번').fill('00987');
-  await page.getByLabel('이름').fill('전체화면검수');
   await page.getByRole('button', { name: '내 사진 찾기' }).click();
   await expect(page.getByRole('heading', { name: '내 사진 1장' })).toBeVisible();
   await context.close();
@@ -481,6 +511,7 @@ test('iPad portrait preview, horizontal four-shot strip, and capture sounds', as
   const sizes = [{ width: 768, height: 1024 }, { width: 834, height: 1194 }, { width: 1024, height: 1366 }];
   const context = await browser.newContext({ viewport: sizes[0], isMobile: true, hasTouch: true, userAgent: 'Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Safari/605.1.15' });
   const page = await context.newPage();
+  await page.addInitScript(installCaptureAudioProbe);
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'standalone', { configurable: true, value: true });
     Object.defineProperty(navigator, 'audioSession', { configurable: true, value: { type: 'ambient' } });
@@ -488,30 +519,20 @@ test('iPad portrait preview, horizontal four-shot strip, and capture sounds', as
     Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: {
       getUserMedia: async () => { throw new DOMException('No test device', 'NotFoundError'); },
     } });
-    const played: { duration: number; time: number; state: AudioContextState }[] = [];
-    (window as unknown as { justismPlayed: typeof played }).justismPlayed = played;
-    if (typeof AudioBufferSourceNode === 'undefined') return;
-    const start = AudioBufferSourceNode.prototype.start;
-    AudioBufferSourceNode.prototype.start = function (...args: Parameters<typeof start>) {
-      start.apply(this, args);
-      if (this.buffer && this.buffer.duration >= .1) played.push({ duration: this.buffer.duration, time: performance.now(), state: this.context.state });
-    };
   });
-  const played = () => page.evaluate(() => (window as unknown as {
-    justismPlayed: { duration: number; time: number; state: AudioContextState }[];
-  }).justismPlayed);
-  const soundNames = async () => (await played()).map((sound) => sound.duration < .17 ? 'countdown' : 'shutter');
+  const cues = () => soundNames(page);
   const sessionType = () => page.evaluate(() => (navigator as Navigator & { audioSession: { type: string } }).audioSession.type);
 
   await page.goto(`${baseURL}#/booth`);
   const supportsAudio = await page.evaluate(() => typeof AudioContext === 'function');
   if (!supportsAudio) info.annotations.push({ type: 'audio', description: 'This WebKit build has Web Audio disabled; layout and capture are verified without audio.' });
+  expect(await sessionType()).toBe('ambient');
   await expect(page.getByText('iPad를 가로로 두면 더 큰 미리보기로 촬영할 수 있어요.')).toHaveCount(0);
   await select(page, manifest[0], true);
   await expect(page.locator('.capture-controls button')).toHaveCount(1);
   await expect(page.locator('.shot-caption span:last-child')).toHaveText(['대기', '대기', '대기', '대기']);
-  expect(await played()).toEqual([]);
-  expect(await sessionType()).toBe('ambient');
+  if (supportsAudio) await expect.poll(cues).toEqual(['button']);
+  expect(await sessionType()).toBe('playback');
 
   const checkLayout = async () => {
     const geometry = await page.evaluate(() => {
@@ -559,23 +580,23 @@ test('iPad portrait preview, horizontal four-shot strip, and capture sounds', as
 
   await expect(page.getByTestId('countdown')).toHaveText('6초');
   await expect(page.locator('.final-count')).toHaveCount(0);
-  expect(await played()).toEqual([]);
+  if (supportsAudio) expect(await cues()).toEqual(['button', 'button']);
   for (let remaining = 5; remaining >= 1; remaining--) {
     await expect(page.getByTestId('countdown')).toHaveText(`${remaining}초`);
     await expect(page.locator('.final-count')).toHaveText(String(remaining));
-    if (supportsAudio) await expect.poll(soundNames).toEqual(Array(6 - remaining).fill('countdown'));
+    if (supportsAudio) await expect.poll(cues).toEqual(['button', 'button', ...Array(6 - remaining).fill('countdown')]);
   }
   await expect(page.getByTestId('shot-count')).toHaveText('1 / 4');
-  const firstShotSounds = ['countdown', 'countdown', 'countdown', 'countdown', 'countdown', 'shutter'];
-  if (supportsAudio) await expect.poll(soundNames).toEqual(firstShotSounds);
+  const firstShotSounds = ['button', 'button', 'countdown', 'countdown', 'countdown', 'countdown', 'countdown', 'shutter'];
+  if (supportsAudio) await expect.poll(cues).toEqual(firstShotSounds);
   await expect(instant).toBeEnabled();
   await instant.click();
   await expect(page.getByTestId('shot-count')).toHaveText('2 / 4');
-  if (supportsAudio) await expect.poll(soundNames).toEqual([...firstShotSounds, 'shutter']);
-  const audio = await played();
+  if (supportsAudio) await expect.poll(cues).toEqual([...firstShotSounds, 'shutter']);
+  const audio = await playedSounds(page);
   if (supportsAudio) {
-    expect(audio.every((sound) => sound.state === 'running')).toBe(true);
-    for (let index = 1; index < firstShotSounds.length; index++) {
+    expect(audio.every((sound) => sound.state === 'running' || sound.state === 'media')).toBe(true);
+    for (let index = 3; index < firstShotSounds.length; index++) {
       expect(audio[index].time - audio[index - 1].time).toBeGreaterThan(850);
       expect(audio[index].time - audio[index - 1].time).toBeLessThan(1150);
     }
@@ -584,7 +605,7 @@ test('iPad portrait preview, horizontal four-shot strip, and capture sounds', as
   await page.getByRole('button', { name: /Startup Edition/ }).click();
   await expect(page.getByRole('button', { name: '촬영 시작' })).toBeEnabled({ timeout: 25000 });
   await expect(instant).toHaveCount(0);
-  expect(await played()).toEqual(audio);
+  if (supportsAudio) await expect.poll(cues).toEqual([...firstShotSounds, 'shutter', 'button']);
   await page.getByRole('button', { name: '프레임 다시 선택' }).click();
   await page.getByRole('link', { name: '학생 조회 화면' }).click();
   await expect(page.getByLabel('학번')).toBeVisible();
@@ -636,28 +657,87 @@ test('iPad media playback works with legacy audio sessions and without Web Audio
       }).justismMediaProbe);
       const sounds = async () => (await probe()).files.filter((file) => file !== 'silence.wav');
       await page.goto(`${baseURL}#/booth`);
-      await select(page, manifest[0], true);
       expect(await probe()).toEqual({ files: [], authorizedPlayers: 0, webCues: 0 });
+      await select(page, manifest[0], true);
+      await expect.poll(sounds).toEqual(['button.wav']);
       await page.getByRole('button', { name: '촬영 시작' }).click();
-      await expect.poll(async () => (await probe()).files).toEqual(['silence.wav']);
+      await expect.poll(sounds).toEqual(['button.wav', 'button.wav']);
       for (let remaining = 5; remaining >= 1; remaining--) {
         await expect(page.getByTestId('countdown')).toHaveText(`${remaining}초`);
-        await expect.poll(sounds).toEqual(Array(6 - remaining).fill('countdown.wav'));
+        await expect.poll(sounds).toEqual(['button.wav', 'button.wav', ...Array(6 - remaining).fill('countdown.wav')]);
       }
       await expect(page.getByTestId('shot-count')).toHaveText('1 / 4');
-      const firstShot = [...Array(5).fill('countdown.wav'), 'shutter.wav'];
+      const firstShot = ['button.wav', 'button.wav', ...Array(5).fill('countdown.wav'), 'shutter.wav'];
       await expect.poll(sounds).toEqual(firstShot);
       const instant = page.getByRole('button', { name: '즉시 촬영' });
       await expect(instant).toBeEnabled();
       await instant.click();
       await expect(page.getByTestId('shot-count')).toHaveText('2 / 4');
       await expect.poll(sounds).toEqual([...firstShot, 'shutter.wav']);
-      expect(await probe()).toEqual({ files: ['silence.wav', ...firstShot, 'shutter.wav'], authorizedPlayers: 1, webCues: 0 });
+      expect((await probe()).authorizedPlayers).toBe(1);
+      expect((await probe()).webCues).toBe(0);
       await page.getByRole('button', { name: '촬영 취소' }).click();
       await expect(page.getByRole('heading', { name: '프레임을 선택하세요.' })).toBeVisible();
     } finally {
       await context.close();
     }
+  }
+});
+
+test('four-shot completion launches confetti and the requested action sounds', async ({ browser, browserName, baseURL }, info) => {
+  test.skip(browserName !== 'chromium', 'Audible playback fixture');
+  const context = await browser.newContext({ viewport: { width: 768, height: 1024 }, isMobile: true, hasTouch: true });
+  try {
+    const page = await context.newPage();
+    await page.addInitScript(installCaptureAudioProbe);
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'standalone', { configurable: true, value: true });
+      Object.defineProperty(navigator, 'audioSession', { configurable: true, value: { type: 'ambient' } });
+      Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: {
+        getUserMedia: async () => { throw new DOMException('No test device', 'NotFoundError'); },
+      } });
+    });
+    const cues = () => soundNames(page);
+    await page.goto(`${baseURL}#/booth`);
+    await select(page, manifest[0], true);
+    await expect.poll(cues).toEqual(['button']);
+    await page.getByRole('button', { name: '촬영 시작' }).click();
+    await expect.poll(cues).toEqual(['button', 'button']);
+    const instant = page.getByRole('button', { name: '즉시 촬영' });
+    for (let cut = 1; cut <= 4; cut++) {
+      await expect(instant).toBeEnabled();
+      await instant.click();
+      await expect(page.getByTestId('shot-count')).toHaveText(`${cut} / 4`);
+      await expect.poll(cues).toEqual(['button', 'button', ...Array(cut).fill('shutter')]);
+    }
+    await expect(page.getByRole('heading', { name: '촬영 완료!' })).toBeVisible({ timeout: 85000 });
+    const celebration = page.getByTestId('confetti');
+    await expect(celebration).toBeVisible();
+    const complete = ['button', 'button', ...Array(4).fill('shutter'), 'airhorn'];
+    await expect.poll(cues).toEqual(complete);
+    // Verify rendered color on both sides of the celebratory canvas.
+    await expect.poll(() => celebration.evaluate((element) => {
+      const canvas = element as HTMLCanvasElement;
+      const pixels = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height).data;
+      const left = new Set<number>();
+      const right = new Set<number>();
+      for (let y = 0; y < canvas.height; y += 7) {
+        for (let x = 0; x < canvas.width; x += 7) {
+          const offset = (y * canvas.width + x) * 4;
+          if (pixels[offset + 3] < 200) continue;
+          (x < canvas.width / 2 ? left : right).add((pixels[offset] << 16) | (pixels[offset + 1] << 8) | pixels[offset + 2]);
+        }
+      }
+      return left.size >= 3 && right.size >= 3;
+    }), { timeout: 2000 }).toBe(true);
+    await page.screenshot({ path: info.outputPath('confetti-completion.png') });
+    await expect(page.locator('input')).toHaveCount(1);
+    await page.getByLabel('학번').fill('00888');
+    await page.getByRole('button', { name: '사진 저장하기' }).click();
+    await expect.poll(cues).toEqual([...complete, 'button']);
+    await expect(page.getByRole('heading', { name: '사진 저장 완료!' })).toBeVisible({ timeout: 25000 });
+  } finally {
+    await context.close();
   }
 });
 

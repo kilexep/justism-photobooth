@@ -32,7 +32,7 @@ export default function Student() {
     if (!photos.length) return;
     const expiry = Math.min(...photos.map((photo) => Date.parse(photo.urlExpiresAt)));
     const timer = setTimeout(() => {
-      setPhotos([]); setSearched(false); setError('조회 시간이 끝났어요. 학번과 이름으로 다시 찾아 주세요.');
+      setPhotos([]); setSearched(false); setError('조회 시간이 끝났어요. 학번으로 다시 찾아 주세요.');
     }, Math.max(0, expiry - Date.now()));
     return () => clearTimeout(timer);
   }, [photos]);
@@ -41,7 +41,7 @@ export default function Student() {
     event.preventDefault();
     if (busy) return;
     const normalized = normalizeIdentity(identity);
-    if (!normalized) { setError('학번은 숫자로 입력하고 이름을 확인해 주세요.'); return; }
+    if (!normalized) { setError('학번은 숫자로 입력해 주세요.'); return; }
     search.current?.abort(); download.current?.abort(); clearDownloadUrls();
     const controller = new AbortController(); search.current = controller;
     setIdentity(normalized); setBusy(true); setError(''); setPhotos([]); setSearched(false); setDownloading(null);
@@ -85,7 +85,7 @@ export default function Student() {
     <main className="student-main">
       <section className={`student-hero ${searched ? 'has-results' : ''}`}>
         <div className="hero-copy">
-          <div className="hero-top"><h1>그날의 네 컷,<br />여기서 만나요<span>.</span></h1><p>부스에서 찍은 사진을 학번과 이름으로 찾고 고화질로 저장하세요.</p></div>
+          <div className="hero-top"><h1>그날의 네 컷,<br />여기서 만나요<span>.</span></h1><p>부스에서 찍은 사진을 학번으로 찾고 고화질로 저장하세요.</p></div>
           <form className="lookup-form" onSubmit={submit} autoComplete="off">
             <IdentityFields prefix="lookup" identity={identity} onChange={setIdentity} readOnly={busy} />
             <button className="button primary" disabled={busy || apiMode === 'unconfigured'}>{busy ? '사진 찾는 중…' : '내 사진 찾기'} <span aria-hidden="true">→</span></button>
@@ -102,7 +102,7 @@ export default function Student() {
       </section>
       {searched && <section className="results-section" ref={results} aria-label="조회한 사진">
         <div className="results-heading"><h2>{photos.length ? `내 사진 ${photos.length}장` : '사진을 찾지 못했어요.'}</h2><button className="text-button" type="button" onClick={reset}>다른 사진 찾기 ↗</button></div>
-        {photos.length === 0 && <p className="empty-results" role="status">촬영할 때 등록한 학번과 이름을 확인해 주세요.</p>}
+        {photos.length === 0 && <p className="empty-results" role="status">촬영할 때 등록한 학번을 확인해 주세요.</p>}
         <div className="result-grid">
           {photos.map((photo) => <article className="result-card" key={photo.id}>
             <div className="result-image"><img src={photo.previewUrl} alt={`${photo.frame === 'standard' ? 'Justism Standard' : 'Startup Edition'} 네 컷 사진`} loading="lazy" referrerPolicy="no-referrer" /></div>

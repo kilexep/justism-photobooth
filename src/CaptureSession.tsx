@@ -181,7 +181,7 @@ export default function CaptureSession({ frame, camera, sounds, demo, resumeFull
             <button className="button secondary" type="button" onClick={() => void connect()}>카메라 다시 연결</button>
             {demo && <button className="button secondary" type="button" onClick={() => void connect(true)}>테스트 영상 사용</button>}
           </div>}
-          {phase === 'prepare' && <button className="button primary" type="button" disabled={!canShoot} onClick={() => { unlock(); resumeFullscreen(); setPhase('shooting'); }}>촬영 시작 <span aria-hidden="true">→</span></button>}
+          {phase === 'prepare' && <button className="button primary" type="button" disabled={!canShoot} onClick={() => { unlock(); play('button'); resumeFullscreen(); setPhase('shooting'); }}>촬영 시작 <span aria-hidden="true">→</span></button>}
           {shooting && <div className="timer-line"><span>{paused ? '현재 컷부터 다시 시작합니다.' : phase === 'transition' ? '찰칵! 다음 컷을 준비합니다.' : '포즈를 취해 주세요!'}</span><strong role="timer" data-testid="countdown">{paused ? SHOT_SECONDS : phase === 'transition' ? '✓' : remaining}<small>{phase !== 'transition' && '초'}</small></strong></div>}
           {shooting && <button className="button secondary immediate-shutter" type="button" disabled={!canShoot || phase !== 'shooting'} onClick={() => { unlock(); if (takeShot()) resumeFullscreen(); }}>즉시 촬영</button>}
         </div>}

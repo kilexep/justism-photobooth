@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { Identity } from '../supabase/functions/_shared/protocol';
 
-export const emptyIdentity: Identity = { studentId: '', name: '' };
+export const emptyIdentity: Identity = { studentId: '' };
 
 export function IdentityFields({ identity, onChange, readOnly, prefix, useKeypad = false, onKeypadOpen }: {
   identity: Identity; onChange: (value: Identity) => void; readOnly?: boolean; prefix: string; useKeypad?: boolean; onKeypadOpen?: () => void;
@@ -9,7 +9,7 @@ export function IdentityFields({ identity, onChange, readOnly, prefix, useKeypad
   const [keypadOpen, setKeypadOpen] = useState(false);
   const studentIdField = `${prefix}-studentId`;
   const keypadId = `${prefix}-keypad`;
-  const setStudentId = (studentId: string) => onChange({ ...identity, studentId });
+  const setStudentId = (studentId: string) => onChange({ studentId });
   const append = (digit: string) => setStudentId(identity.studentId + digit);
   const erase = () => setStudentId(identity.studentId.slice(0, -1));
 
@@ -31,10 +31,7 @@ export function IdentityFields({ identity, onChange, readOnly, prefix, useKeypad
         <button type="button" className="keypad-done" onClick={() => { setKeypadOpen(false); document.getElementById(studentIdField)?.focus({ preventScroll: true }); }}>완료</button>
       </div>}
     </div> : <label htmlFor={studentIdField}>학번
-      <input id={studentIdField} name="studentId" type="text" inputMode="numeric" enterKeyHint="next" autoComplete="off" placeholder="학번 입력" value={identity.studentId} readOnly={readOnly} required onChange={(event) => setStudentId(event.target.value)} />
+      <input id={studentIdField} name="studentId" type="text" inputMode="numeric" enterKeyHint="done" autoComplete="off" placeholder="학번 입력" value={identity.studentId} readOnly={readOnly} required onChange={(event) => setStudentId(event.target.value)} />
     </label>}
-    <label htmlFor={`${prefix}-name`}>이름
-      <input id={`${prefix}-name`} name="name" type="text" enterKeyHint="done" autoComplete="off" spellCheck={false} placeholder="이름 입력" value={identity.name} readOnly={readOnly} required onFocus={() => setKeypadOpen(false)} onChange={(event) => onChange({ ...identity, name: event.target.value })} />
-    </label>
   </div>;
 }

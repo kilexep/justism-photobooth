@@ -3,13 +3,14 @@ import type { FormEvent } from 'react';
 import { normalizeIdentity, type EventStatus, type Identity } from '../supabase/functions/_shared/protocol';
 import { apiMessage, apiMode, savePhoto } from './api';
 import CaptureSession from './CaptureSession';
+import Celebration from './Celebration';
 import type { Composite } from './composite';
 import { assetUrl, frames, type Frame } from './frames';
 import { emptyIdentity, IdentityFields } from './IdentityFields';
 import { Brand, DemoNotice, Retention, useEventStatus } from './ui';
 import { useBoothFullscreen } from './use-booth-fullscreen';
 import { useCamera } from './use-camera';
-import { useCaptureSounds } from './use-capture-sounds';
+import { useCaptureSounds, type CaptureSounds } from './use-capture-sounds';
 
 function ChooseFrame({ onSelect, status, statusError, onRetry }: {
   onSelect: (frame: Frame) => void; status: EventStatus | null; statusError: string; onRetry: () => void;
@@ -30,8 +31,8 @@ function ChooseFrame({ onSelect, status, statusError, onRetry }: {
   </section>;
 }
 
-function Review({ frame, result, status, useKeypad, resumeFullscreen, onRetake, onSaved }: {
-  frame: Frame; result: Composite; status: EventStatus | null; useKeypad: boolean; resumeFullscreen: () => void; onRetake: () => void; onSaved: () => void;
+function Review({ frame, result, status, sounds, useKeypad, resumeFullscreen, onRetake, onSaved }: {
+  frame: Frame; result: Composite; status: EventStatus | null; sounds: CaptureSounds; useKeypad: boolean; resumeFullscreen: () => void; onRetake: () => void; onSaved: () => void;
 }) {
   const [previewUrl, setPreviewUrl] = useState('');
   const [identity, setIdentity] = useState<Identity>(emptyIdentity);
@@ -40,6 +41,9 @@ function Review({ frame, result, status, useKeypad, resumeFullscreen, onRetake, 
   const [error, setError] = useState('');
   const [requestId] = useState(() => crypto.randomUUID());
   const active = useRef<AbortController | null>(null);
+  const { unlock, play } = sounds;
+
+  useEffect(() => { play('airhorn'); }, [play]);
 
   useEffect(() => {
     const url = URL.createObjectURL(result.preview);
@@ -53,7 +57,9 @@ function Review({ frame, result, status, useKeypad, resumeFullscreen, onRetake, 
     event.preventDefault();
     if (active.current) return;
     const normalized = locked ?? normalizeIdentity(identity);
-    if (!normalized) { setError('학번은 숫자로 입력하고 이름을 확인해 주세요.'); return; }
+    if (!normalized) { setError('학번은 숫자로 입력해 주세요.'); return; }
+    unlock();
+    play('button');
     resumeFullscreen();
     setIdentity(normalized); setLocked(normalized); setError(''); setSaving(true);
     const controller = new AbortController(); active.current = controller;
@@ -69,9 +75,10 @@ function Review({ frame, result, status, useKeypad, resumeFullscreen, onRetake, 
   }
 
   return <section className="review-page booth-content">
+    <Celebration />
     <div className="review-film">{previewUrl && <img src={previewUrl} alt="촬영을 마친 Justism 네 컷 사진" data-testid="final-preview" />}</div>
     <div className="review-card">
-      <p className="edition-name">{frame.title}</p><h1>촬영 완료!</h1><p>사진을 확인하고 대표 학생의 학번과 이름을 입력해 주세요.</p>
+      <p className="edition-name">{frame.title}</p><h1>촬영 완료!</h1><p>사진을 확인하고 대표 학생의 학번을 입력해 주세요.</p>
       <form onSubmit={submit} autoComplete="off">
         <IdentityFields identity={identity} onChange={setIdentity} readOnly={!!locked || saving} prefix="save" useKeypad={useKeypad} onKeypadOpen={resumeFullscreen} />
         {error && <p className="notice error" role="alert">{error}</p>}
@@ -80,7 +87,7 @@ function Review({ frame, result, status, useKeypad, resumeFullscreen, onRetake, 
         {!locked && <button type="button" className="text-button retake-button" onClick={onRetake}>다시 촬영하기</button>}
       </form>
       <Retention status={status} />
-      <p className="review-hint">저장 후 공용 사진 조회 링크에서 등록한 학번과 이름으로 받을 수 있습니다.</p>
+      <p className="review-hint">저장 후 공용 사진 조회 링크에서 등록한 학번으로 받을 수 있습니다.</p>
     </div>
   </section>;
 }
@@ -107,6 +114,8 @@ export default function Booth() {
   const reset = useCallback(() => { setFrame(null); setResult(null); setDone(false); }, []);
   const onSaved = useCallback(() => { setResult(null); setFrame(null); setDone(true); }, []);
   const selectFrame = (selected: Frame) => {
+    sounds.unlock();
+    sounds.play('button');
     if (camera.state === 'idle') void camera.connect();
     else void camera.resume();
     setFrame(selected);
@@ -127,9 +136,9 @@ export default function Booth() {
       </div>
     </header>
     <DemoNotice />
-    {done ? <section className="booth-content completion-panel" role="status"><div className="completion-icon" aria-hidden="true">✓</div><h1>사진 저장 완료!</h1><p>등록한 학번과 이름으로 언제든 사진을 찾아보세요.</p><button className="button primary" onClick={() => { fullscreen.resume(); reset(); }}>다음 팀 촬영 <span aria-hidden="true">→</span></button></section> :
+    {done ? <section className="booth-content completion-panel" role="status"><div className="completion-icon" aria-hidden="true">✓</div><h1>사진 저장 완료!</h1><p>등록한 학번으로 언제든 사진을 찾아보세요.</p><button className="button primary" onClick={() => { fullscreen.resume(); reset(); }}>다음 팀 촬영 <span aria-hidden="true">→</span></button></section> :
       !frame ? <ChooseFrame onSelect={selectFrame} status={status} statusError={statusError} onRetry={retry} /> :
-      result ? <Review frame={frame} result={result} status={status} useKeypad={fullscreen.useKeypad} resumeFullscreen={fullscreen.resume} onRetake={() => { void camera.resume(); setResult(null); }} onSaved={onSaved} /> :
+      result ? <Review frame={frame} result={result} status={status} sounds={sounds} useKeypad={fullscreen.useKeypad} resumeFullscreen={fullscreen.resume} onRetake={() => { sounds.stop(); void camera.resume(); setResult(null); }} onSaved={onSaved} /> :
       <CaptureSession frame={frame} camera={camera} sounds={sounds} demo={apiMode === 'demo'} resumeFullscreen={fullscreen.resume} onCancel={() => { fullscreen.resume(); reset(); }} onFinished={onFinished} />}
   </div>;
 }

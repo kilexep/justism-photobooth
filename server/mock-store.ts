@@ -1,6 +1,6 @@
 import type { PhotoRecord, PhotoStore, Reservation } from '../supabase/functions/_shared/handler.ts';
 
-type Entry = PhotoRecord & { reservation: Reservation; touchedAt: number; lookupKey?: string };
+type Entry = PhotoRecord & { reservation: Reservation; touchedAt: number };
 
 // Local demo data exists only in this Vite process. Separate browser profiles
 // share it over HTTP, with no localStorage photo or student records.
@@ -16,7 +16,7 @@ export class MockPhotoStore implements PhotoStore {
     if (Date.parse(input.expiresAt) <= this.now()) return null;
     const existing = this.entries.get(input.requestId);
     if (existing) {
-      if (existing.reservation.fingerprint !== input.fingerprint ||
+      if (existing.reservation.fingerprint !== input.fingerprint || existing.reservation.studentLookupKey !== input.studentLookupKey ||
           existing.state === 'deleting' || Date.parse(existing.expiresAt) <= this.now()) return null;
       if (existing.state === 'pending') existing.touchedAt = this.now();
       return this.record(existing);
@@ -32,13 +32,12 @@ export class MockPhotoStore implements PhotoStore {
 
   async put(key: string, file: Blob) { this.files.set(key, file); }
 
-  async commit(requestId: string, fingerprint: string, lookupKey: string) {
+  async commit(requestId: string, fingerprint: string) {
     const entry = this.entries.get(requestId);
     if (!entry || entry.reservation.fingerprint !== fingerprint || entry.state === 'deleting' ||
         Date.parse(entry.expiresAt) <= this.now() || !this.files.has(entry.objectKey) || !this.files.has(entry.previewKey)) return null;
     if (entry.state === 'pending') {
       entry.state = 'ready';
-      entry.lookupKey = lookupKey;
       entry.touchedAt = this.now();
     }
     return this.record(entry);
@@ -46,7 +45,7 @@ export class MockPhotoStore implements PhotoStore {
 
   async lookup(lookupKey: string) {
     return Array.from(this.entries.values())
-      .filter((row) => row.lookupKey === lookupKey && row.state === 'ready' && Date.parse(row.expiresAt) > this.now())
+      .filter((row) => row.reservation.studentLookupKey === lookupKey && row.state === 'ready' && Date.parse(row.expiresAt) > this.now())
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id))
       .map((row) => this.record(row));
   }

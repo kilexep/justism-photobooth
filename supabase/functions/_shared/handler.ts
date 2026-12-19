@@ -1,5 +1,5 @@
 import {
-  identityMessage, isFrameId, isUuid, MAX_IDENTITY_BYTES, MAX_PHOTO_BYTES, MAX_PREVIEW_BYTES,
+  isFrameId, isUuid, MAX_IDENTITY_BYTES, MAX_PHOTO_BYTES, MAX_PREVIEW_BYTES,
   normalizeIdentity, photoFilename, PHOTO_HEIGHT, PHOTO_WIDTH, PREVIEW_HEIGHT, PREVIEW_WIDTH,
   SIGNED_URL_SECONDS,
 } from './protocol.ts';
@@ -7,11 +7,11 @@ import type { FoundPhoto, FrameId, SavedPhoto } from './protocol.ts';
 
 type State = 'pending' | 'ready' | 'deleting';
 export type PhotoRecord = SavedPhoto & { objectKey: string; previewKey: string; state: State };
-export type Reservation = { requestId: string; fingerprint: string; frame: FrameId; expiresAt: string };
+export type Reservation = { requestId: string; fingerprint: string; frame: FrameId; studentLookupKey: string; expiresAt: string };
 export interface PhotoStore {
   reserve(reservation: Reservation): Promise<PhotoRecord | null>;
   put(key: string, file: Blob): Promise<void>;
-  commit(requestId: string, fingerprint: string, lookupKey: string): Promise<PhotoRecord | null>;
+  commit(requestId: string, fingerprint: string): Promise<PhotoRecord | null>;
   lookup(lookupKey: string): Promise<PhotoRecord[]>;
   get(id: string): Promise<PhotoRecord | null>;
   read(key: string): Promise<Blob | ReadableStream<Uint8Array> | null>;
@@ -137,7 +137,7 @@ export function createHandler(options: HandlerOptions) {
     const bytes = Uint8Array.from(signature.match(/../g)!, (pair) => Number.parseInt(pair, 16));
     return crypto.subtle.verify('HMAC', await key, bytes, encoder.encode(message));
   };
-  const lookupKey = (identity: NonNullable<ReturnType<typeof normalizeIdentity>>) => sign(`lookup/v1:${identityMessage(identity)}`);
+  const lookupKey = (identity: NonNullable<ReturnType<typeof normalizeIdentity>>) => sign(`lookup/student-id/v1:${identity.studentId}`);
   const rateKey = (request: Request) => sign(`rate/v1:${options.clientAddress(request)}`);
 
   function respond(data: unknown, status = 200, origin?: string | null) {
@@ -169,19 +169,19 @@ export function createHandler(options: HandlerOptions) {
       if (error instanceof HttpError) throw error;
       throw new HttpError(400, 'bad_input');
     }
-    const expectedFields = ['studentId', 'name', 'requestId', 'frame', 'photo', 'preview'];
+    const expectedFields = ['studentId', 'requestId', 'frame', 'photo', 'preview'];
     if (Array.from(form.keys()).length !== expectedFields.length || expectedFields.some((field) => form.getAll(field).length !== 1)) {
       throw new HttpError(400, 'bad_input');
     }
-    const identity = normalizeIdentity({ studentId: form.get('studentId'), name: form.get('name') });
+    const identity = normalizeIdentity({ studentId: form.get('studentId') });
     const requestId = form.get('requestId');
     const frame = form.get('frame');
     if (!identity || !isUuid(requestId) || !isFrameId(frame)) throw new HttpError(400, 'bad_input');
     const photo = await validateJpeg(form.get('photo'), PHOTO_WIDTH, PHOTO_HEIGHT, MAX_PHOTO_BYTES);
     const preview = await validateJpeg(form.get('preview'), PREVIEW_WIDTH, PREVIEW_HEIGHT, MAX_PREVIEW_BYTES);
     const hashedIdentity = await lookupKey(identity);
-    const fingerprint = await sign(`save/v1:${JSON.stringify([frame, hashedIdentity, await digest(photo), await digest(preview)])}`);
-    const reservation = await store.reserve({ requestId, fingerprint, frame, expiresAt });
+    const fingerprint = await sign(`save/v2:${JSON.stringify([frame, hashedIdentity, await digest(photo), await digest(preview)])}`);
+    const reservation = await store.reserve({ requestId, fingerprint, frame, studentLookupKey: hashedIdentity, expiresAt });
     if (!reservation) throw new HttpError(409, 'conflict');
     if (reservation.state === 'ready') return publicPhoto(reservation);
 
@@ -190,7 +190,7 @@ export function createHandler(options: HandlerOptions) {
     // the scheduled job after a grace period longer than a function invocation.
     await store.put(reservation.objectKey, photo);
     await store.put(reservation.previewKey, preview);
-    const committed = await store.commit(requestId, fingerprint, hashedIdentity);
+    const committed = await store.commit(requestId, fingerprint);
     if (!committed) throw new HttpError(409, 'conflict');
     return publicPhoto(committed);
   }

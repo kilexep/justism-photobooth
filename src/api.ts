@@ -72,7 +72,6 @@ export async function savePhoto(requestId: string, frame: FrameId, identity: Ide
   form.set('requestId', requestId);
   form.set('frame', frame);
   form.set('studentId', identity.studentId);
-  form.set('name', identity.name);
   form.set('photo', result.photo, 'photo.jpg');
   form.set('preview', result.preview, 'preview.jpg');
   const saved = await json<SavedPhoto>('save', { method: 'POST', body: form }, signal, 120000);

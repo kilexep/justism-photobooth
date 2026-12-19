@@ -28,7 +28,7 @@ export function Brand({ booth = false }: { booth?: boolean }) {
 }
 
 export function DemoNotice() {
-  return apiMode === 'demo' ? <div className="demo-banner"><span className="demo-light" /> 로컬 테스트 · 가상 학번과 이름으로 이용해 주세요.</div> : null;
+  return apiMode === 'demo' ? <div className="demo-banner"><span className="demo-light" /> 로컬 테스트 · 가상 학번으로 이용해 주세요.</div> : null;
 }
 
 export function Retention({ status }: { status: EventStatus | null }) {
