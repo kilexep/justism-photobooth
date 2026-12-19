@@ -512,7 +512,8 @@ test('iPad portrait preview, horizontal four-shot strip, and capture sounds', as
       const rect = (selector: string) => document.querySelector(selector)!.getBoundingClientRect().toJSON();
       return {
         viewport: { width: innerWidth, height: innerHeight }, content: document.documentElement.scrollHeight,
-        preview: rect('.viewfinder'), controls: rect('.capture-controls'), progress: rect('.progress-panel'),
+        preview: rect('.viewfinder'), controls: rect('.capture-controls'), button: rect('.capture-controls > .button'),
+        progress: rect('.progress-panel'),
         shots: Array.from(document.querySelectorAll('.shot-list li'), (shot) => shot.getBoundingClientRect().toJSON()),
       };
     });
@@ -521,9 +522,13 @@ test('iPad portrait preview, horizontal four-shot strip, and capture sounds', as
     expect(geometry.controls.top).toBeGreaterThanOrEqual(geometry.preview.bottom);
     expect(geometry.progress.top).toBeGreaterThanOrEqual(geometry.controls.bottom);
     expect(geometry.shots).toHaveLength(4);
+    expect(geometry.progress.width).toBeCloseTo(geometry.button.width, 1);
+    expect(geometry.shots[0].left).toBeCloseTo(geometry.button.left, 1);
+    expect(geometry.shots[3].right).toBeCloseTo(geometry.button.right, 1);
     for (let i = 1; i < 4; i++) {
       expect(geometry.shots[i].top).toBe(geometry.shots[0].top);
       expect(geometry.shots[i].left).toBeGreaterThan(geometry.shots[i - 1].right);
+      expect(geometry.shots[i].width).toBeCloseTo(geometry.shots[0].width, 1);
     }
     expect(geometry.content).toBeLessThanOrEqual(geometry.viewport.height + 2);
   };

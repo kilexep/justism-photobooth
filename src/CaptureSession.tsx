@@ -14,7 +14,7 @@ function SlotPreview({ assets, index, shot }: { assets: FrameAssets; index: numb
     const context = canvas.current?.getContext('2d');
     if (context) drawSlot(context, assets, index, shot);
   }, [assets, index, shot]);
-  return <canvas ref={canvas} width={180} height={145} aria-hidden="true" />;
+  return <canvas ref={canvas} width={540} height={435} aria-hidden="true" />;
 }
 
 export default function CaptureSession({ frame, camera, sounds, demo, resumeFullscreen, onCancel, onFinished }: {
