@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { PGlite } from '@electric-sql/pglite';
 
-const migration = await readFile(new URL('../supabase/migrations/20261219104344_justism_photobooth.sql', import.meta.url), 'utf8');
+const migrationDir = new URL('../supabase/migrations/', import.meta.url);
+const migrations = await Promise.all((await readdir(migrationDir)).filter((file) => file.endsWith('.sql')).sort()
+  .map((file) => readFile(new URL(file, migrationDir), 'utf8')));
 
 test('PostgreSQL migration enforces private access, idempotency, exact lookup and cleanup', async () => {
   const db = new PGlite();
@@ -24,27 +26,40 @@ test('PostgreSQL migration enforces private access, idempotency, exact lookup an
       create policy existing_buckets on storage.buckets for all to anon, authenticated using (true) with check (true);
       create policy existing_objects on storage.objects for all to anon, authenticated using (true) with check (true);
     `);
-    await db.exec(migration);
+    await db.exec(migrations[0]);
     const requestId = crypto.randomUUID();
     const ownerId = crypto.randomUUID();
     const fingerprint = 'a'.repeat(64);
     const lookupKey = 'b'.repeat(64);
     const expires = new Date(Date.now() + 86400000).toISOString();
 
+    // An operator-created photo must remain readable and safely retryable
+    // as the database transitions to account-free capture.
+    const legacyRequestId = crypto.randomUUID();
     await db.exec('set role service_role');
-    const reserve = (id = requestId, fp = fingerprint) => db.query('select * from public.justism_reserve_photo($1,$2,$3,$4,$5)', [id, ownerId, fp, 'standard', expires]);
+    const legacy = (await db.query('select * from public.justism_reserve_photo($1,$2,$3,$4,$5)', [legacyRequestId, ownerId, fingerprint, 'standard', expires])).rows[0];
+    await db.query('select * from public.justism_commit_photo($1,$2,$3)', [legacyRequestId, fingerprint, lookupKey]);
+    await db.exec('reset role');
+    for (const migration of migrations.slice(1)) await db.exec(migration);
+    assert.equal((await db.query("select exists (select 1 from information_schema.columns where table_schema='public' and table_name='justism_photos' and column_name='owner_id') as exists")).rows[0].exists, false);
+    assert.equal((await db.query("select to_regprocedure('public.justism_reserve_photo(uuid,uuid,text,text,timestamptz)') is null as removed")).rows[0].removed, true);
+
+    await db.exec('set role service_role');
+    const reserve = (id = requestId, fp = fingerprint) => db.query('select * from public.justism_reserve_photo($1,$2,$3,$4)', [id, fp, 'standard', expires]);
+    assert.equal((await reserve(legacyRequestId)).rows[0].id, legacy.id);
+    assert.equal((await reserve(legacyRequestId, 'c'.repeat(64))).rows.length, 0);
     const first = (await reserve()).rows[0];
     assert.equal(first.state, 'pending');
     assert.equal((await reserve()).rows[0].id, first.id);
     assert.equal((await reserve(requestId, 'c'.repeat(64))).rows.length, 0);
-    assert.equal((await db.query('select * from public.justism_lookup($1)', [lookupKey])).rows.length, 0);
+    assert.equal((await db.query('select * from public.justism_lookup($1)', [lookupKey])).rows.length, 1);
     const ready = await db.query('select * from public.justism_commit_photo($1,$2,$3)', [requestId, fingerprint, lookupKey]);
     assert.equal(ready.rows[0].state, 'ready');
     assert.equal((await db.query('select * from public.justism_commit_photo($1,$2,$3)', [requestId, fingerprint, lookupKey])).rows[0].id, first.id);
     const secondId = crypto.randomUUID();
     await reserve(secondId);
     await db.query('select * from public.justism_commit_photo($1,$2,$3)', [secondId, fingerprint, lookupKey]);
-    assert.equal((await db.query('select * from public.justism_lookup($1)', [lookupKey])).rows.length, 2);
+    assert.equal((await db.query('select * from public.justism_lookup($1)', [lookupKey])).rows.length, 3);
     assert.equal((await db.query('select * from public.justism_lookup($1)', ['d'.repeat(64)])).rows.length, 0);
 
     await db.exec("insert into storage.objects(bucket_id,name) values ('justism-photos','example'),('other','public-example')");
@@ -53,6 +68,8 @@ test('PostgreSQL migration enforces private access, idempotency, exact lookup an
       await db.exec(`set role ${role}`);
       await assert.rejects(db.query('select * from public.justism_photos'), /permission denied/i);
       await assert.rejects(db.query('select * from public.justism_lookup($1)', [lookupKey]), /permission denied/i);
+      await assert.rejects(reserve(), /permission denied/i);
+      await assert.rejects(db.query('select public.justism_consume_upload($1)', ['e'.repeat(64)]), /permission denied/i);
       assert.deepEqual((await db.query('select id from storage.buckets')).rows, [{ id: 'other' }]);
       assert.deepEqual((await db.query('select bucket_id from storage.objects')).rows, [{ bucket_id: 'other' }]);
       await assert.rejects(db.exec("insert into storage.objects(bucket_id,name) values ('justism-photos','blocked')"), /row-level security/i);
@@ -62,13 +79,18 @@ test('PostgreSQL migration enforces private access, idempotency, exact lookup an
     for (let i = 0; i < 40; i++) assert.equal((await db.query('select public.justism_consume_lookup($1) as allowed', ['e'.repeat(64)])).rows[0].allowed, true);
     assert.equal((await db.query('select public.justism_consume_lookup($1) as allowed', ['e'.repeat(64)])).rows[0].allowed, false);
     assert.equal((await db.query('select public.justism_consume_lookup($1) as allowed', ['f'.repeat(64)])).rows[0].allowed, true);
+    const consumeUpload = async (key) => (await db.query('select public.justism_consume_upload($1) as allowed', [key])).rows[0].allowed;
+    for (let i = 0; i < 15; i++) assert.equal(await consumeUpload('e'.repeat(64)), true);
+    assert.equal(await consumeUpload('e'.repeat(64)), false);
+    for (let i = 15; i < 120; i++) assert.equal(await consumeUpload(i.toString(16).padStart(64, '0')), true);
+    assert.equal(await consumeUpload('f'.repeat(64)), false);
 
     const orphanId = crypto.randomUUID(); await reserve(orphanId);
     await db.exec("update public.justism_photos set expires_at=now()-interval '1 hour',touched_at=now()-interval '1 hour' where state='ready'");
     await db.exec("update public.justism_photos set touched_at=now()-interval '31 minutes' where state='pending'");
     assert.equal((await db.query('select * from public.justism_lookup($1)', [lookupKey])).rows.length, 0);
     const candidates = (await db.query('select * from public.justism_claim_cleanup()')).rows;
-    assert.equal(candidates.length, 3);
+    assert.equal(candidates.length, 4);
     assert.ok(candidates.every((row) => row.state === 'deleting'));
     assert.equal((await db.query('select * from public.justism_claim_cleanup()')).rows.length, 0);
     await db.exec("delete from public.justism_photos where state='deleting'");

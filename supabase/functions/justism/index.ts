@@ -35,7 +35,7 @@ const bucket = admin.storage.from('justism-photos');
 const store: PhotoStore = {
   async reserve(input: Reservation) {
     const { data, error } = await admin.rpc('justism_reserve_photo', {
-      p_request_id: input.requestId, p_owner_id: input.ownerId, p_fingerprint: input.fingerprint,
+      p_request_id: input.requestId, p_fingerprint: input.fingerprint,
       p_frame: input.frame, p_expires_at: input.expiresAt,
     });
     if (error) throw error;
@@ -76,6 +76,11 @@ const store: PhotoStore = {
     if (error) throw error;
     return data === true;
   },
+  async consumeUpload(clientKey) {
+    const { data, error } = await admin.rpc('justism_consume_upload', { p_client_key: clientKey });
+    if (error) throw error;
+    return data === true;
+  },
   async cleanup() {
     const { data, error } = await admin.rpc('justism_claim_cleanup');
     if (error) throw error;
@@ -102,11 +107,6 @@ Deno.serve(createHandler({
   publicBase,
   allowedOrigin: required('JUSTISM_ALLOWED_ORIGIN'),
   cleanupSecret: required('JUSTISM_CLEANUP_SECRET'),
-  async authenticate(token) {
-    const { data, error } = await admin.auth.getUser(token);
-    if (error || !data.user || data.user.is_anonymous || data.user.app_metadata.justism_operator !== true) return null;
-    return data.user.id;
-  },
   clientAddress(request) {
     // The hosted ingress adds a client address. Use a site-wide quota as well,
     // even if a deployment's forwarding chain cannot give a unique address.

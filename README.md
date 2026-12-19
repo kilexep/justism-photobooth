@@ -9,7 +9,7 @@
 | 학생 사진 조회 | [https://kilexep.github.io/justism-photobooth/](https://kilexep.github.io/justism-photobooth/) |
 | 운영자 촬영 | [https://kilexep.github.io/justism-photobooth/#/booth](https://kilexep.github.io/justism-photobooth/#/booth) |
 
-Justism 전용 Supabase 무료 프로젝트(서울 리전)에 저장 API, 비공개 사진 버킷과 조회 테이블을 연결했습니다. 운영자 계정 정보는 작업공간의 Git 제외 파일 `.local-data/justism-operator-login.txt`에 보관합니다. 시험 조회 기한은 2026년 12월 26일 오후 8시 58분(한국 시간)으로 설정했습니다. 행사 운영에 맞춘 실제 조회 종료 시각은 운영자가 확정해야 합니다.
+Justism 전용 Supabase 무료 프로젝트(서울 리전)에 저장 API, 비공개 사진 버킷과 조회 테이블을 연결했습니다. 촬영 링크를 열면 바로 프레임을 선택할 수 있습니다. 시험 조회 기한은 2026년 12월 26일 오후 8시 58분(한국 시간)으로 설정했습니다. 행사 운영에 맞춘 실제 조회 종료 시각은 운영자가 확정해야 합니다.
 
 ## 로컬에서 사용하기
 
@@ -25,11 +25,11 @@ npm.cmd run dev
 | 학생 사진 조회 | [http://127.0.0.1:5173/](http://127.0.0.1:5173/) |
 | 운영자 촬영 | [http://127.0.0.1:5173/#/booth](http://127.0.0.1:5173/#/booth) |
 
-Supabase 연결 정보 없이 실행하면 로컬 테스트 모드가 열립니다. 촬영 화면에서 `테스트 기기 연결`을 누른 다음 프레임을 고릅니다. 실제 카메라 또는 `테스트 영상 사용`을 선택할 수 있습니다. 13초씩 네 컷을 촬영하고 가상 학번 `00123`, 이름 `테스트가`를 등록합니다. 다른 브라우저나 시크릿 창에서 같은 두 값으로 사진을 조회하고 JPEG를 저장할 수 있습니다.
+Supabase 연결 정보 없이 실행하면 로컬 테스트 모드가 열립니다. 촬영 화면에서 프레임을 고른 뒤 실제 카메라 또는 `테스트 영상 사용`을 선택할 수 있습니다. 13초씩 네 컷을 촬영하고 가상 학번 `00123`, 이름 `테스트가`를 등록합니다. 다른 브라우저나 시크릿 창에서 같은 두 값으로 사진을 조회하고 JPEG를 저장할 수 있습니다.
 
 테스트 데이터는 Vite 서버 프로세스의 메모리에 보관됩니다. 서버를 재시작하면 삭제됩니다. 로컬 테스트 모드는 루프백 주소에서 이용하며 테스트 화면에는 가상 정보 사용 안내가 표시됩니다.
 
-실서비스는 운영자가 기기를 연결한 후 촬영합니다. 사진 한 장에는 우선 대표 학생 한 명을 등록합니다. 학생 조회 화면에는 학번과 이름 두 입력란이 있으며, 해당 정보로 등록된 촬영 결과를 모두 보여 줍니다.
+실서비스에서는 촬영 링크에서 프레임을 선택하고 카메라 권한을 허용한 후 촬영합니다. 사진 한 장에는 우선 대표 학생 한 명을 등록합니다. 학생 조회 화면에는 학번과 이름 두 입력란이 있으며, 해당 정보로 등록된 촬영 결과를 모두 보여 줍니다.
 
 ## 프레임과 사진 합성
 
@@ -44,7 +44,7 @@ Supabase 연결 정보 없이 실행하면 로컬 테스트 모드가 열립니�
 ```powershell
 npm.cmd test
 npm.cmd run build
-npx.cmd --yes deno@2.9.9 check supabase/functions/justism/index.ts --no-lock
+npx.cmd --yes deno@2.9.9 check --node-modules-dir=none --no-lock supabase/functions/justism/index.ts
 ```
 
 브라우저 자동 테스트는 실제 Pages와 같은 하위 경로에 빌드 결과를 제공하고, 로컬 모의 API를 사용합니다. Chromium과 WebKit을 설치한 뒤 실행합니다.
@@ -68,7 +68,7 @@ npx.cmd --yes supabase@2.122.1 link --project-ref <project-ref>
 npx.cmd --yes supabase@2.122.1 db push --linked
 ```
 
-위 마이그레이션은 사진 및 조회 연결 테이블, 업로드 중복 방지, 조회 요청 제한과 비공개 버킷을 생성합니다.
+위 마이그레이션은 사진 및 조회 연결 테이블, 업로드 중복 방지, 저장·조회 요청 제한과 비공개 버킷을 구성합니다.
 
 `supabase/functions/.env.example`을 복사해 `supabase/functions/.env.local`에 다음 실제 값을 설정합니다. 이 파일은 Git에서 제외됩니다.
 
@@ -83,18 +83,10 @@ npx.cmd --yes supabase@2.122.1 db push --linked
 
 ```powershell
 npx.cmd --yes supabase@2.122.1 secrets set --env-file supabase/functions/.env.local
-npx.cmd --yes supabase@2.122.1 functions deploy justism --use-api
+npx.cmd --yes supabase@2.122.1 functions deploy justism --use-api --no-verify-jwt
 ```
 
-Supabase Authentication에서 공개 가입을 비활성화하고 운영자 계정을 관리자가 먼저 만들고 확인합니다. 관리자가 운영자 계정에 `app_metadata.justism_operator = true`를 부여해야 합니다. Supabase의 Auth Admin API로 설정하거나, 해당 계정 UUID를 확인한 후 SQL Editor에서 다음을 실행합니다.
-
-```sql
-update auth.users
-set raw_app_meta_data = coalesce(raw_app_meta_data, '{}'::jsonb) || '{"justism_operator": true}'::jsonb
-where id = '<operator-user-uuid>'::uuid;
-```
-
-운영자 화면에서 이 계정으로 iPad 세션을 연결합니다. 저장 API는 서버에서 세션과 운영자 권한을 확인합니다.
+촬영 링크에 접속한 사람은 계정 없이 사진을 저장할 수 있습니다. 서버는 사진 유효성, 행사 조회 기한과 저장 요청 빈도를 검사합니다. 저장 요청은 1분에 네트워크별 15회, 전체 120회까지 허용됩니다. 사진 조회는 별도의 요청 제한을 사용합니다. 사진 테이블과 Storage 버킷의 접근은 서버 기능을 통해 처리됩니다.
 
 Supabase Vault에 `justism_url`(프로젝트 API URL)과 `justism_cleanup_secret`(함수에 설정한 동일한 삭제 비밀값)을 등록한 후 SQL Editor에서 [supabase/schedule-cleanup.sql](supabase/schedule-cleanup.sql)을 실행해 10분마다 삭제 작업을 예약합니다. 사진 조회와 서명 URL은 만료 시 즉시 차단되며, 삭제 작업은 파일 두 개와 조회 레코드를 제거합니다. 업로드 진행 중일 가능성이 있는 레코드는 유예 시간 후 삭제하며, 실패한 삭제는 다음 작업에서 재시도됩니다.
 

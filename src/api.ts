@@ -1,4 +1,3 @@
-import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Composite } from './composite';
 import { isFrameId, isUuid, type EventStatus, type FoundPhoto, type FrameId, type Identity, type SavedPhoto } from '../supabase/functions/_shared/protocol';
 
@@ -8,15 +7,6 @@ const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(window.location.ho
 const localDemo = loopback && (import.meta.env.VITE_API_MODE === 'mock' || (import.meta.env.DEV && !projectUrl && !publishableKey));
 export const apiMode = localDemo ? 'demo' : projectUrl && publishableKey ? 'remote' : 'unconfigured';
 const endpoint = localDemo ? '/api/mock' : `${projectUrl.replace(/\/$/, '')}/functions/v1/justism`;
-let authClient: Promise<SupabaseClient> | null = null;
-function getAuthClient() {
-  if (apiMode !== 'remote') return null;
-  authClient ??= import('@supabase/supabase-js').then(({ createClient }) => createClient(projectUrl, publishableKey, {
-    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storage: window.sessionStorage },
-  }));
-  return authClient;
-}
-const demoSessionKey = 'justism-demo-operator';
 
 export class ApiError extends Error {
   code: string;
@@ -30,7 +20,6 @@ export function apiMessage(error: unknown) {
     network: '네트워크 연결을 확인하고 다시 시도해 주세요.',
     unavailable: '서버 응답을 받지 못했습니다. 잠시 후 다시 시도해 주세요.',
     rate_limited: '잠시 후 다시 시도해 주세요.',
-    unauthorized: '운영자 기기를 다시 연결해 주세요.',
     bad_input: '입력 정보를 확인해 주세요.',
     bad_image: '사진 파일을 확인하지 못했습니다.',
     too_large: '사진 용량이 너무 큽니다. 운영자에게 알려 주세요.',
@@ -66,8 +55,8 @@ async function json<T>(action: string, init: RequestInit = {}, signal?: AbortSig
   if (apiMode === 'remote') headers.set('apikey', publishableKey);
   return fetchWithTimeout(`${endpoint}/${action}`, { ...init, headers }, async (response) => {
     let result;
-    try { result = await response.json(); } catch { throw new ApiError(response.status === 401 ? 'unauthorized' : 'unavailable'); }
-    if (!response.ok) throw new ApiError(result?.error ?? (response.status === 401 ? 'unauthorized' : 'unavailable'));
+    try { result = await response.json(); } catch { throw new ApiError('unavailable'); }
+    if (!response.ok) throw new ApiError(result?.error ?? 'unavailable');
     return result as T;
   }, signal, timeout);
 }
@@ -78,55 +67,7 @@ export async function eventStatus(signal?: AbortSignal) {
   return status;
 }
 
-async function operatorToken() {
-  const supabase = await getAuthClient();
-  if (supabase) {
-    const { data, error } = await supabase.auth.getSession();
-    if (!error && data.session?.access_token) return data.session.access_token;
-  } else if (localDemo) {
-    const token = sessionStorage.getItem(demoSessionKey);
-    if (token) return token;
-  }
-  throw new ApiError('unauthorized');
-}
-
-const authorization = (token: string) => ({ Authorization: `Bearer ${token}` });
-
-export async function checkOperator(signal?: AbortSignal) {
-  const token = await operatorToken();
-  const result = await json<{ authorized: boolean }>('operator', { method: 'POST', headers: authorization(token) }, signal);
-  if (result.authorized !== true) throw new ApiError('unauthorized');
-}
-
-export async function connectOperator(email?: string, password?: string) {
-  const supabase = await getAuthClient();
-  if (localDemo) {
-    const { token } = await json<{ token: string }>('session', { method: 'POST' });
-    sessionStorage.setItem(demoSessionKey, token);
-  } else if (supabase && email && password) {
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
-    if (error) throw new ApiError('unauthorized');
-  } else {
-    throw new ApiError('unconfigured');
-  }
-  try { await checkOperator(); }
-  catch (error) { await disconnectOperator(); throw error; }
-}
-
-export async function disconnectOperator() {
-  const supabase = await getAuthClient();
-  if (supabase) await supabase.auth.signOut({ scope: 'local' });
-  if (localDemo) {
-    const token = sessionStorage.getItem(demoSessionKey);
-    sessionStorage.removeItem(demoSessionKey);
-    if (token) {
-      void fetch(`${endpoint}/session/end`, { method: 'POST', headers: authorization(token), cache: 'no-store' }).catch(() => {});
-    }
-  }
-}
-
 export async function savePhoto(requestId: string, frame: FrameId, identity: Identity, result: Composite, signal?: AbortSignal) {
-  const token = await operatorToken();
   const form = new FormData();
   form.set('requestId', requestId);
   form.set('frame', frame);
@@ -134,7 +75,7 @@ export async function savePhoto(requestId: string, frame: FrameId, identity: Ide
   form.set('name', identity.name);
   form.set('photo', result.photo, 'photo.jpg');
   form.set('preview', result.preview, 'preview.jpg');
-  const saved = await json<SavedPhoto>('save', { method: 'POST', headers: authorization(token), body: form }, signal, 120000);
+  const saved = await json<SavedPhoto>('save', { method: 'POST', body: form }, signal, 120000);
   if (!isUuid(saved?.id) || saved.frame !== frame || !Number.isFinite(Date.parse(saved.expiresAt))) throw new ApiError('unavailable');
   return saved;
 }

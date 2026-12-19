@@ -119,8 +119,9 @@ test('two editions: four real countdowns, retry, separate student profile and na
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.goto(`${baseURL}#/booth`);
-  await page.getByRole('button', { name: '테스트 기기 연결' }).click();
   await expect(page.getByRole('heading', { name: '프레임을 선택하세요.' })).toBeVisible();
+  await expect(page.locator('input')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Justism Standard/ })).toBeEnabled();
   await page.screenshot({ path: info.outputPath('booth-selection.png') });
 
   for (const [i, frame] of manifest.entries()) {
@@ -137,6 +138,7 @@ test('two editions: four real countdowns, retry, separate student profile and na
       // The server commits a photo but the client loses the response. The
       // following retry must return the same record and never create a duplicate.
       await page.route('**/api/mock/save', async (route) => {
+        expect(route.request().headers()['authorization']).toBeUndefined();
         const body = route.request().postDataBuffer();
         expect(body).not.toBeNull();
         const form = await new Response(body!, { headers: { 'Content-Type': route.request().headers()['content-type'] } }).formData();
@@ -171,6 +173,9 @@ test('two editions: four real countdowns, retry, separate student profile and na
   await student.goto(baseURL!);
   await student.reload(); // project-path refresh
   await expect(student.locator('input')).toHaveCount(2);
+  await expect(student.getByText('저스트 포토부스', { exact: true })).toBeVisible();
+  await expect(student.getByText('부스에서 찍은 사진을 학번과 이름으로 찾고 고화질로 저장하세요.', { exact: true })).toBeVisible();
+  await expect(student.getByText('등록한 학번과 이름이 일치하는 사진을 조회할 수 있습니다. 두 정보를 아는 사람도 사진을 받을 수 있으니 유의해 주세요.')).toHaveCount(0);
   await student.screenshot({ path: info.outputPath('student-mobile.png'), fullPage: true });
   await student.getByLabel('학번').fill(String(Number(id)));
   await student.getByLabel('이름').fill(name);
@@ -232,7 +237,6 @@ test('camera denial, permission recovery, hidden page and camera restart preserv
     };
   });
   await page.goto(`${baseURL}#/booth`);
-  await page.getByRole('button', { name: '테스트 기기 연결' }).click();
   await page.getByRole('button', { name: /Justism Standard/ }).click();
   await page.getByRole('button', { name: '카메라 켜기' }).click();
   await expect(page.getByRole('alert')).toContainText('카메라 권한이 꺼져 있습니다.');

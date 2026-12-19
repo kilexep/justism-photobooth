@@ -24,7 +24,7 @@ export function formatDate(value: string) {
 }
 
 export function Brand({ booth = false }: { booth?: boolean }) {
-  return <div className="brand"><span className="brand-name">Justism<span>.</span></span><span className="brand-subtitle">{booth ? 'PHOTO BOOTH' : '학교 축제 포토부스'}</span></div>;
+  return <div className="brand"><span className="brand-name">Justism<span>.</span></span><span className="brand-subtitle">{booth ? 'PHOTO BOOTH' : '저스트 포토부스'}</span></div>;
 }
 
 export function DemoNotice() {

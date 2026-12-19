@@ -62,7 +62,7 @@ img { display: block; max-width: 100%; }
 
 .student-page { min-height: 100dvh; background: var(--paper); }
 .student-header { display: flex; align-items: center; justify-content: space-between; min-height: 74px; padding: 15px max(24px, calc((100vw - 1120px) / 2)); border-bottom: 1px solid var(--line); }
-.student-main { max-width: 1120px; margin: 0 auto; padding: 38px 0 0; }
+.student-main { max-width: 1120px; margin: 0 auto; padding: 38px 0 32px; }
 .student-hero { display: grid; grid-template-columns: minmax(0, .94fr) minmax(0, 1fr); gap: 55px; align-items: center; }
 .hero-copy { padding: 19px 0 22px; max-width: 470px; }
 .hero-top h1 { font-size: clamp(38px, 4.8vw, 65px); letter-spacing: -.065em; font-weight: 800; line-height: 1.13; }
@@ -81,8 +81,7 @@ img { display: block; max-width: 100%; }
 .hero-strip img { width: 100%; height: auto; background: #a9aba6; }
 .hero-strip figcaption { margin-top: 14px; font: 700 9px/1.3 Arial, sans-serif; color: #c5c1b7; text-align: center; letter-spacing: .08em; white-space: nowrap; }
 .hero-strip.startup figcaption { color: #edb95d; }
-.student-footer { display: flex; justify-content: space-between; align-items: flex-start; gap: 22px; border-top: 1px solid var(--line); margin-top: 38px; padding: 22px 0 32px; color: #716e66; }
-.student-footer p { max-width: 680px; font-size: 12px; line-height: 1.6; word-break: keep-all; }
+.student-footer { border-top: 1px solid var(--line); margin-top: 38px; padding-top: 22px; }
 .student-footer a { font-size: 13px; font-weight: 700; color: #292821; white-space: nowrap; }
 
 .results-section { margin-top: 44px; border-top: 1px solid var(--line); padding: 29px 0 0; scroll-margin-top: 16px; }
@@ -117,16 +116,6 @@ img { display: block; max-width: 100%; }
 .booth-page .identity-fields input { color: #f8f4ea; background: #2f2e2a; border-color: #555147; }
 .booth-page .identity-fields input::placeholder { color: #a19b90; }
 .booth-page .identity-fields input:read-only { color: #bcb7ac; background: #292721; }
-
-.operator-access.booth-content { display: grid; min-height: calc(100dvh - 120px); place-items: center; }
-.access-panel { width: min(100%, 460px); padding: 32px; border: 1px solid var(--line); border-radius: 4px; background: #1e1d1a; }
-.access-panel h1 { font-size: 28px; letter-spacing: -.06em; }
-.access-panel > p { margin: 10px 0 22px; color: var(--muted); font-size: 14px; line-height: 1.7; }
-.access-panel form { display: grid; gap: 16px; }
-.inline-access .access-panel { padding: 19px; margin: 18px 0 0; }
-.inline-access h1 { font-size: 18px; }
-.inline-access .access-panel > p { margin-bottom: 12px; }
-.loading-panel { min-height: 50vh; display: grid; place-items: center; color: var(--muted); }
 
 .choose-page { text-align: center; max-width: 1000px; }
 .choose-heading h1 { font-size: clamp(29px, 4vw, 43px); font-weight: 780; line-height: 1.2; letter-spacing: -.065em; }
@@ -225,7 +214,7 @@ img { display: block; max-width: 100%; }
   .brand { gap: 10px; }
   .brand-name { font-size: 29px; }
   .brand-subtitle { font-size: 10px; }
-  .student-main { padding: 25px 20px 0; }
+  .student-main { padding: 25px 20px 27px; }
   .student-hero { grid-template-columns: 1fr; gap: 27px; }
   .hero-copy { padding: 0; max-width: none; }
   .hero-top h1 { font-size: clamp(38px, 8vw, 54px); }
@@ -237,7 +226,7 @@ img { display: block; max-width: 100%; }
   .film-display { padding: 22px 23px; gap: 21px; }
   .hero-strip { flex-basis: min(29vw, 130px); }
   .hero-strip figcaption { font-size: 8px; margin-top: 10px; }
-  .student-footer { margin-top: 26px; flex-direction: column; gap: 11px; padding-bottom: 27px; }
+  .student-footer { margin-top: 26px; }
   .results-section { margin-top: 30px; padding-top: 21px; }
   .result-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .result-card { padding: 9px; }
@@ -267,7 +256,6 @@ img { display: block; max-width: 100%; }
   .review-film img { height: min(60dvh, 450px); }
   .review-film { min-height: 0; }
   .review-card { max-width: 460px; width: 100%; margin: 0 auto; }
-  .access-panel { padding: 23px; }
 }
 @media (orientation: landscape) and (max-height: 650px) and (min-width: 751px) {
   .booth-content { padding-top: 12px; }

@@ -7,7 +7,7 @@ import type { FoundPhoto, FrameId, SavedPhoto } from './protocol.ts';
 
 type State = 'pending' | 'ready' | 'deleting';
 export type PhotoRecord = SavedPhoto & { objectKey: string; previewKey: string; state: State };
-export type Reservation = { requestId: string; ownerId: string; fingerprint: string; frame: FrameId; expiresAt: string };
+export type Reservation = { requestId: string; fingerprint: string; frame: FrameId; expiresAt: string };
 export interface PhotoStore {
   reserve(reservation: Reservation): Promise<PhotoRecord | null>;
   put(key: string, file: Blob): Promise<void>;
@@ -15,6 +15,7 @@ export interface PhotoStore {
   lookup(lookupKey: string): Promise<PhotoRecord[]>;
   get(id: string): Promise<PhotoRecord | null>;
   read(key: string): Promise<Blob | ReadableStream<Uint8Array> | null>;
+  consumeUpload(clientKey: string): Promise<boolean>;
   consumeLookup(clientKey: string): Promise<boolean>;
   cleanup(): Promise<number>;
 }
@@ -26,7 +27,6 @@ export type HandlerOptions = {
   publicBase: string;
   allowedOrigin?: string;
   cleanupSecret: string;
-  authenticate: (token: string) => Promise<string | null>;
   clientAddress: (request: Request) => string;
   now?: () => number;
   demo?: boolean;
@@ -138,6 +138,7 @@ export function createHandler(options: HandlerOptions) {
     return crypto.subtle.verify('HMAC', await key, bytes, encoder.encode(message));
   };
   const lookupKey = (identity: NonNullable<ReturnType<typeof normalizeIdentity>>) => sign(`lookup/v1:${identityMessage(identity)}`);
+  const rateKey = (request: Request) => sign(`rate/v1:${options.clientAddress(request)}`);
 
   function respond(data: unknown, status = 200, origin?: string | null) {
     const headers = cors(origin);
@@ -154,19 +155,11 @@ export function createHandler(options: HandlerOptions) {
     return headers;
   }
 
-  async function owner(request: Request) {
-    const token = request.headers.get('authorization')?.match(/^Bearer (.+)$/i)?.[1];
-    if (!token) throw new HttpError(401, 'unauthorized');
-    const id = await options.authenticate(token);
-    if (!id) throw new HttpError(401, 'unauthorized');
-    return id;
-  }
-
   async function save(request: Request) {
-    const ownerId = await owner(request);
     if (now() >= expiry) throw new HttpError(410, 'expired');
     const contentType = request.headers.get('content-type') ?? '';
     if (!contentType.startsWith('multipart/form-data;')) throw new HttpError(400, 'bad_input');
+    if (!await store.consumeUpload(await rateKey(request))) throw new HttpError(429, 'rate_limited');
 
     let form: FormData;
     try {
@@ -188,7 +181,7 @@ export function createHandler(options: HandlerOptions) {
     const preview = await validateJpeg(form.get('preview'), PREVIEW_WIDTH, PREVIEW_HEIGHT, MAX_PREVIEW_BYTES);
     const hashedIdentity = await lookupKey(identity);
     const fingerprint = await sign(`save/v1:${JSON.stringify([frame, hashedIdentity, await digest(photo), await digest(preview)])}`);
-    const reservation = await store.reserve({ requestId, ownerId, fingerprint, frame, expiresAt });
+    const reservation = await store.reserve({ requestId, fingerprint, frame, expiresAt });
     if (!reservation) throw new HttpError(409, 'conflict');
     if (reservation.state === 'ready') return publicPhoto(reservation);
 
@@ -208,8 +201,7 @@ export function createHandler(options: HandlerOptions) {
   }
 
   async function lookup(request: Request): Promise<FoundPhoto[]> {
-    const clientKey = await sign(`rate/v1:${options.clientAddress(request)}`);
-    if (!await store.consumeLookup(clientKey)) throw new HttpError(429, 'rate_limited');
+    if (!await store.consumeLookup(await rateKey(request))) throw new HttpError(429, 'rate_limited');
     const identity = await readIdentity(request);
     if (!identity || now() >= expiry) return [];
     const matches = await store.lookup(await lookupKey(identity));
@@ -255,10 +247,6 @@ export function createHandler(options: HandlerOptions) {
       if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(origin) });
       if (request.method === 'GET' && action === 'status') return respond({ expiresAt, demo: options.demo ?? false }, 200, origin);
       if (request.method === 'GET' && path.at(-3) === 'file') return await file(url, path.at(-2)!, action!, origin);
-      if (request.method === 'POST' && action === 'operator') {
-        await owner(request);
-        return respond({ authorized: true }, 200, origin);
-      }
       if (request.method === 'POST' && action === 'save') return respond(await save(request), 200, origin);
       if (request.method === 'POST' && action === 'lookup') return respond({ photos: await lookup(request) }, 200, origin);
       if (request.method === 'POST' && action === 'cleanup') {

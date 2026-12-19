@@ -16,7 +16,6 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
-    "@supabase/supabase-js": "2.120.1",
     "buffer": "6.0.3",
     "jpeg-js": "0.4.4",
     "react": "19.3.1",

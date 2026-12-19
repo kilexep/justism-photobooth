@@ -16,7 +16,7 @@ export class MockPhotoStore implements PhotoStore {
     if (Date.parse(input.expiresAt) <= this.now()) return null;
     const existing = this.entries.get(input.requestId);
     if (existing) {
-      if (existing.reservation.ownerId !== input.ownerId || existing.reservation.fingerprint !== input.fingerprint ||
+      if (existing.reservation.fingerprint !== input.fingerprint ||
           existing.state === 'deleting' || Date.parse(existing.expiresAt) <= this.now()) return null;
       if (existing.state === 'pending') existing.touchedAt = this.now();
       return this.record(existing);
@@ -59,6 +59,14 @@ export class MockPhotoStore implements PhotoStore {
   async read(key: string) { return this.files.get(key) ?? null; }
 
   async consumeLookup(clientKey: string) {
+    return this.consumeRate(clientKey, 'global', 40, 600);
+  }
+
+  async consumeUpload(clientKey: string) {
+    return this.consumeRate(`upload:${clientKey}`, 'upload:global', 15, 120);
+  }
+
+  private consumeRate(clientKey: string, globalKey: string, clientMax: number, globalMax: number) {
     const window = Math.floor(this.now() / 60000);
     const consume = (key: string, max: number) => {
       const id = `${window}:${key}`;
@@ -67,7 +75,7 @@ export class MockPhotoStore implements PhotoStore {
       this.limits.set(id, hits + 1);
       return true;
     };
-    return consume(clientKey, 40) && consume('global', 600);
+    return consume(clientKey, clientMax) && consume(globalKey, globalMax);
   }
 
   async cleanup() {

@@ -8,7 +8,6 @@ import { MockPhotoStore } from '../server/mock-store.ts';
 const start = Date.parse('2026-12-19T00:00:00Z');
 const origin = 'https://justism.test';
 const secret = 'local-test-secret-'.repeat(3);
-const operator = crypto.randomUUID();
 const image = async (width, height) => new Blob([await sharp({ create: { width, height, channels: 3, background: '#23567b' } }).jpeg({ quality: 90 }).toBuffer()], { type: 'image/jpeg' });
 const [photo, preview] = await Promise.all([image(PHOTO_WIDTH, PHOTO_HEIGHT), image(PREVIEW_WIDTH, PREVIEW_HEIGHT)]);
 
@@ -16,7 +15,7 @@ function setup(Store = MockPhotoStore) {
   let current = start;
   const now = () => current;
   const store = new Store(now);
-  const handler = createHandler({ store, secret, cleanupSecret: secret, expiresAt: new Date(start + 86400000).toISOString(), publicBase: `${origin}/api`, now, allowedOrigin: origin, authenticate: async (token) => token === 'operator' ? operator : null, clientAddress: () => 'test-client' });
+  const handler = createHandler({ store, secret, cleanupSecret: secret, expiresAt: new Date(start + 86400000).toISOString(), publicBase: `${origin}/api`, now, allowedOrigin: origin, clientAddress: () => 'test-client' });
   return { store, handler, advance: (ms) => { current += ms; } };
 }
 
@@ -24,11 +23,11 @@ function request(path, init = {}) {
   return new Request(`${origin}/api/${path}`, { ...init, headers: { Origin: origin, ...init.headers } });
 }
 
-function saveRequest(id, identity = { studentId: '00123', name: '테스트가' }, token = 'operator') {
+function saveRequest(id, identity = { studentId: '00123', name: '테스트가' }) {
   const body = new FormData();
   for (const [key, value] of Object.entries(identity)) body.set(key, value);
   body.set('requestId', id); body.set('frame', 'standard'); body.set('photo', photo, 'photo.jpg'); body.set('preview', preview, 'preview.jpg');
-  return request('save', { method: 'POST', headers: token ? { Authorization: `Bearer ${token}` } : {}, body });
+  return request('save', { method: 'POST', body });
 }
 
 async function lookup(handler, studentId = '00123', name = '테스트가') {
@@ -45,10 +44,10 @@ test('identity normalization preserves leading zeroes and uses consistent Unicod
   assert.equal(normalizeIdentity({ studentId: '12A', name: '테스트가' }), null);
 });
 
-test('authenticated, concurrent, idempotent save and exact multi-photo lookup', async () => {
+test('account-free, concurrent, idempotent save and exact multi-photo lookup', async () => {
   const { store, handler } = setup();
-  assert.equal((await handler(saveRequest(crypto.randomUUID(), undefined, null))).status, 401);
-  assert.equal((await handler(saveRequest(crypto.randomUUID(), undefined, 'invalid'))).status, 401);
+  assert.equal((await handler(request('operator', { method: 'POST' }))).status, 404);
+  assert.equal((await handler(request('session', { method: 'POST' }))).status, 404);
   const id = crypto.randomUUID();
   const [first, duplicate] = await Promise.all([handler(saveRequest(id)), handler(saveRequest(id))]);
   assert.equal(first.status, 200); assert.equal(duplicate.status, 200);
@@ -99,7 +98,7 @@ test('unexpected raw uploads are rejected and stale partial files are deleted', 
   const { handler, store, advance } = setup(PartialFailure);
   const extra = await saveRequest(crypto.randomUUID()).formData();
   extra.set('rawShot', preview, 'raw.jpg');
-  const rejected = await handler(request('save', { method: 'POST', headers: { Authorization: 'Bearer operator' }, body: extra }));
+  const rejected = await handler(request('save', { method: 'POST', body: extra }));
   assert.equal(rejected.status, 400);
   assert.deepEqual(store.stats(), { records: 0, files: 0 });
   assert.equal((await handler(saveRequest(crypto.randomUUID()))).status, 503);
@@ -130,13 +129,17 @@ test('expired or tampered signed URLs are rejected; cleanup removes records and 
   assert.deepEqual(store.stats(), { records: 0, files: 0 });
 });
 
-test('rate limiting applies to repeated attempts and rejects other origins', async () => {
+test('independent upload and lookup rate limits reset, foreign origins are rejected', async () => {
   const { handler, advance } = setup();
   for (let i = 0; i < 40; i++) assert.deepEqual(await lookup(handler), []);
   const blocked = await handler(request('lookup', { method: 'POST', body: '{}' }));
   assert.equal(blocked.status, 429);
+  const emptyUpload = () => request('save', { method: 'POST', body: new FormData() });
+  for (let i = 0; i < 15; i++) assert.equal((await handler(emptyUpload())).status, 400);
+  assert.equal((await handler(emptyUpload())).status, 429);
   advance(60000);
   assert.deepEqual(await lookup(handler), []);
+  assert.equal((await handler(emptyUpload())).status, 400);
   const foreign = await handler(new Request(`${origin}/api/lookup`, { method: 'POST', headers: { Origin: 'https://other.test' }, body: '{}' }));
   assert.equal(foreign.status, 403);
 });

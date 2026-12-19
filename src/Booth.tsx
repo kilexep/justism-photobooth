@@ -1,47 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { normalizeIdentity, type EventStatus, type Identity } from '../supabase/functions/_shared/protocol';
-import { ApiError, apiMessage, apiMode, checkOperator, connectOperator, disconnectOperator, savePhoto } from './api';
+import { apiMessage, apiMode, savePhoto } from './api';
 import CaptureSession from './CaptureSession';
 import type { Composite } from './composite';
 import { assetUrl, frames, type Frame } from './frames';
 import { emptyIdentity, IdentityFields } from './IdentityFields';
 import { Brand, DemoNotice, Retention, useEventStatus } from './ui';
-
-function OperatorAccess({ onConnected, reauth = false }: { onConnected: () => void; reauth?: boolean }) {
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const mode = apiMode;
-
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    if (busy) return;
-    setBusy(true); setError('');
-    try {
-      await connectOperator(email, password);
-      setEmail(''); setPassword(''); onConnected();
-    } catch (problem) { setPassword(''); setError(apiMessage(problem)); }
-    finally { setBusy(false); }
-  }
-
-  return <section className={`operator-access ${reauth ? 'inline-access' : 'booth-content'}`}>
-    <div className="access-panel">
-      <h1>{reauth ? '운영자 기기 다시 연결' : '운영자 촬영 화면'}</h1>
-      <p>{mode === 'demo' ? '테스트 기기를 연결하고 촬영을 시작하세요.' : '사전에 등록된 운영자 계정으로 이 기기를 연결해 주세요.'}</p>
-      <form onSubmit={submit} autoComplete="off">
-        {mode === 'remote' && <div className="identity-fields">
-          <label htmlFor="operator-email">운영자 이메일<input id="operator-email" type="email" autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} required /></label>
-          <label htmlFor="operator-password">운영자 비밀번호<input id="operator-password" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required /></label>
-        </div>}
-        {mode === 'unconfigured' && <p className="notice error" role="alert">사진 저장 서버가 아직 연결되지 않았습니다.</p>}
-        {error && <p className="notice error" role="alert">{error}</p>}
-        <button className="button primary" disabled={busy || mode === 'unconfigured'}>{busy ? '연결 중…' : mode === 'demo' ? '테스트 기기 연결' : '운영자 기기 연결'} <span aria-hidden="true">→</span></button>
-      </form>
-    </div>
-  </section>;
-}
 
 function ChooseFrame({ onSelect, status, statusError, onRetry }: {
   onSelect: (frame: Frame) => void; status: EventStatus | null; statusError: string; onRetry: () => void;
@@ -71,7 +36,6 @@ function Review({ frame, result, status, onRetake, onSaved }: {
   const [locked, setLocked] = useState<Identity | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const [reauth, setReauth] = useState(false);
   const [requestId] = useState(() => crypto.randomUUID());
   const active = useRef<AbortController | null>(null);
 
@@ -85,7 +49,7 @@ function Review({ frame, result, status, onRetake, onSaved }: {
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (active.current || reauth) return;
+    if (active.current) return;
     const normalized = locked ?? normalizeIdentity(identity);
     if (!normalized) { setError('학번은 숫자로 입력하고 이름을 확인해 주세요.'); return; }
     setIdentity(normalized); setLocked(normalized); setError(''); setSaving(true);
@@ -94,10 +58,7 @@ function Review({ frame, result, status, onRetake, onSaved }: {
       await savePhoto(requestId, frame.id, normalized, result, controller.signal);
       if (!controller.signal.aborted) { setIdentity(emptyIdentity); setLocked(null); onSaved(); }
     } catch (problem) {
-      if (!controller.signal.aborted) {
-        setError(apiMessage(problem));
-        if (problem instanceof ApiError && problem.code === 'unauthorized') setReauth(true);
-      }
+      if (!controller.signal.aborted) setError(apiMessage(problem));
     } finally {
       active.current = null;
       if (!controller.signal.aborted) setSaving(false);
@@ -112,10 +73,9 @@ function Review({ frame, result, status, onRetake, onSaved }: {
         <IdentityFields identity={identity} onChange={setIdentity} readOnly={!!locked || saving} prefix="save" />
         {error && <p className="notice error" role="alert">{error}</p>}
         {locked && error && <p className="retry-hint">현재 사진과 등록 정보를 보관하고 있습니다. 같은 정보로 다시 저장할 수 있어요.</p>}
-        <button className="button primary" disabled={saving || reauth}>{saving ? '사진 저장 중…' : locked ? '저장 다시 시도' : '사진 저장하기'} <span aria-hidden="true">→</span></button>
+        <button className="button primary" disabled={saving}>{saving ? '사진 저장 중…' : locked ? '저장 다시 시도' : '사진 저장하기'} <span aria-hidden="true">→</span></button>
         {!locked && <button type="button" className="text-button retake-button" onClick={onRetake}>다시 촬영하기</button>}
       </form>
-      {reauth && <OperatorAccess reauth onConnected={() => { setReauth(false); setError('기기 연결이 완료되었습니다. 사진 저장을 다시 시도해 주세요.'); }} />}
       <Retention status={status} />
       <p className="review-hint">저장 후 공용 사진 조회 링크에서 등록한 학번과 이름으로 받을 수 있습니다.</p>
     </div>
@@ -123,20 +83,10 @@ function Review({ frame, result, status, onRetake, onSaved }: {
 }
 
 export default function Booth() {
-  const [authorized, setAuthorized] = useState(false);
-  const [checking, setChecking] = useState(apiMode !== 'unconfigured');
   const [frame, setFrame] = useState<Frame | null>(null);
   const [result, setResult] = useState<Composite | null>(null);
   const [done, setDone] = useState(false);
   const { status, statusError, retry } = useEventStatus();
-
-  useEffect(() => {
-    if (apiMode === 'unconfigured') return;
-    const controller = new AbortController();
-    void checkOperator(controller.signal).then(() => { if (!controller.signal.aborted) setAuthorized(true); })
-      .catch(() => {}).finally(() => { if (!controller.signal.aborted) setChecking(false); });
-    return () => controller.abort();
-  }, []);
 
   const onFinished = useCallback((composite: Composite) => setResult(composite), []);
   const reset = useCallback(() => { setFrame(null); setResult(null); setDone(false); }, []);
@@ -151,15 +101,12 @@ export default function Booth() {
   return <div className="booth-page">
     <header className="booth-header"><Brand booth />
       <div className="booth-header-actions">
-        {authorized && !frame && !done && <button className="text-button" onClick={() => { reset(); setAuthorized(false); void disconnectOperator(); }}>기기 연결 종료</button>}
         {!frame && !done && <a className="text-button" href="#/">학생 조회 화면</a>}
-        {document.fullscreenEnabled && authorized && <button className="fullscreen-button text-button" aria-label="전체 화면 전환" onClick={() => { if (document.fullscreenElement) void document.exitFullscreen().catch(() => {}); else void document.documentElement.requestFullscreen().catch(() => {}); }}>⛶</button>}
+        {document.fullscreenEnabled && <button className="fullscreen-button text-button" aria-label="전체 화면 전환" onClick={() => { if (document.fullscreenElement) void document.exitFullscreen().catch(() => {}); else void document.documentElement.requestFullscreen().catch(() => {}); }}>⛶</button>}
       </div>
     </header>
     <DemoNotice />
-    {checking ? <div className="booth-content loading-panel" role="status">운영자 기기를 확인하는 중…</div> :
-      !authorized ? <OperatorAccess onConnected={() => setAuthorized(true)} /> :
-      done ? <section className="booth-content completion-panel" role="status"><div className="completion-icon" aria-hidden="true">✓</div><h1>사진 저장 완료!</h1><p>등록한 학번과 이름으로 언제든 사진을 찾아보세요.</p><button className="button primary" onClick={reset}>다음 팀 촬영 <span aria-hidden="true">→</span></button></section> :
+    {done ? <section className="booth-content completion-panel" role="status"><div className="completion-icon" aria-hidden="true">✓</div><h1>사진 저장 완료!</h1><p>등록한 학번과 이름으로 언제든 사진을 찾아보세요.</p><button className="button primary" onClick={reset}>다음 팀 촬영 <span aria-hidden="true">→</span></button></section> :
       !frame ? <ChooseFrame onSelect={setFrame} status={status} statusError={statusError} onRetry={retry} /> :
       result ? <Review frame={frame} result={result} status={status} onRetake={() => setResult(null)} onSaved={onSaved} /> :
       <CaptureSession frame={frame} demo={apiMode === 'demo'} onCancel={reset} onFinished={onFinished} />}

@@ -85,7 +85,7 @@ export default function Student() {
     <main className="student-main">
       <section className={`student-hero ${searched ? 'has-results' : ''}`}>
         <div className="hero-copy">
-          <div className="hero-top"><h1>그날의 네 컷,<br />여기서 만나요<span>.</span></h1><p>축제에서 찍은 사진을 학번과 이름으로 찾고 고화질로 저장하세요.</p></div>
+          <div className="hero-top"><h1>그날의 네 컷,<br />여기서 만나요<span>.</span></h1><p>부스에서 찍은 사진을 학번과 이름으로 찾고 고화질로 저장하세요.</p></div>
           <form className="lookup-form" onSubmit={submit} autoComplete="off">
             <IdentityFields prefix="lookup" identity={identity} onChange={setIdentity} readOnly={busy} />
             <button className="button primary" disabled={busy || apiMode === 'unconfigured'}>{busy ? '사진 찾는 중…' : '내 사진 찾기'} <span aria-hidden="true">→</span></button>
@@ -111,7 +111,7 @@ export default function Student() {
         </div>
         {error && photos.length > 0 && <p className="notice error" role="alert">{error}</p>}
       </section>}
-      <footer className="student-footer"><p>등록한 학번과 이름이 일치하는 사진을 조회할 수 있습니다. 두 정보를 아는 사람도 사진을 받을 수 있으니 유의해 주세요.</p>{apiMode === 'demo' && <a href="#/booth">운영자 촬영 화면 →</a>}</footer>
+      {apiMode === 'demo' && <footer className="student-footer"><a href="#/booth">운영자 촬영 화면 →</a></footer>}
     </main>
   </div>;
 }
