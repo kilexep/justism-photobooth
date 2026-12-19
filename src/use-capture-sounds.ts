@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef } from 'react';
 
 type Sound = 'countdown' | 'shutter';
 const sounds: Sound[] = ['countdown', 'shutter'];
-const soundUrl = (sound: Sound | 'silence') => `${import.meta.env.BASE_URL}sounds/${sound}.wav`;
+// Version static WAV URLs when their contents change to refresh browser caches.
+const soundUrl = (sound: Sound | 'silence') => `${import.meta.env.BASE_URL}sounds/${sound}.wav?v=2`;
 
 type AudioSession = { type: string };
 type WebAudioPlayer = { context: AudioContext; buffers: Partial<Record<Sound, AudioBuffer>> };
