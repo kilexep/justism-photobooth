@@ -1,6 +1,6 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.120.1';
 import { createHandler } from '../_shared/handler.ts';
-import type { PhotoRecord, PhotoStore, Reservation } from '../_shared/handler.ts';
+import type { AdminPhotoRecord, AdminQuery, PhotoRecord, PhotoStore, Reservation } from '../_shared/handler.ts';
 import type { FrameId } from '../_shared/protocol.ts';
 
 type DatabasePhoto = {
@@ -12,6 +12,7 @@ type DatabasePhoto = {
   preview_key: string;
   state: PhotoRecord['state'];
 };
+type DatabaseAdminPhoto = DatabasePhoto & { request_id: string; student_id_ciphertext: string | null };
 
 function record(row: DatabasePhoto): PhotoRecord {
   return {
@@ -37,6 +38,7 @@ const store: PhotoStore = {
     const { data, error } = await admin.rpc('justism_reserve_student_photo', {
       p_request_id: input.requestId, p_fingerprint: input.fingerprint,
       p_frame: input.frame, p_student_lookup_key: input.studentLookupKey, p_expires_at: input.expiresAt,
+      p_student_id_ciphertext: input.studentIdCiphertext,
     });
     if (error) throw error;
     return data.length ? record(data[0]) : null;
@@ -81,6 +83,43 @@ const store: PhotoStore = {
     if (error) throw error;
     return data === true;
   },
+  async consumeAdminLogin(clientKey) {
+    const { data, error } = await admin.rpc('justism_consume_admin_login', { p_client_key: clientKey });
+    if (error) throw error;
+    return data === true;
+  },
+  async openAdminSession(clientKey, tokenKey, expiresAt) {
+    const { error } = await admin.rpc('justism_open_admin_session', {
+      p_client_key: clientKey, p_token_hash: tokenKey, p_expires_at: expiresAt,
+    });
+    if (error) throw error;
+  },
+  async adminSessionExpiry(tokenKey) {
+    const { data, error } = await admin.from('justism_admin_sessions').select('expires_at')
+      .eq('token_hash', tokenKey).gt('expires_at', new Date().toISOString()).maybeSingle();
+    if (error) throw error;
+    return data?.expires_at ?? null;
+  },
+  async revokeAdminSession(tokenKey) {
+    const { error } = await admin.from('justism_admin_sessions').delete().eq('token_hash', tokenKey);
+    if (error) throw error;
+  },
+  async adminPhotos(query: AdminQuery) {
+    const [gallery, totals] = await Promise.all([
+      admin.rpc('justism_admin_list_photos', {
+        p_frame: query.frame, p_before_created_at: query.before?.createdAt ?? null,
+        p_before_id: query.before?.id ?? null, p_limit: query.limit,
+      }),
+      admin.rpc('justism_admin_photo_counts'),
+    ]);
+    if (gallery.error) throw gallery.error;
+    if (totals.error) throw totals.error;
+    const photos: AdminPhotoRecord[] = (gallery.data as DatabaseAdminPhoto[]).map((row) => ({
+      ...record(row), requestId: row.request_id, studentIdCiphertext: row.student_id_ciphertext,
+    }));
+    const counts = totals.data[0];
+    return { photos, counts: { standard: Number(counts.standard), startup: Number(counts.startup) } };
+  },
   async cleanup() {
     const { data, error } = await admin.rpc('justism_claim_cleanup');
     if (error) throw error;
@@ -107,6 +146,7 @@ Deno.serve(createHandler({
   publicBase,
   allowedOrigin: required('JUSTISM_ALLOWED_ORIGIN'),
   cleanupSecret: required('JUSTISM_CLEANUP_SECRET'),
+  adminPasswordHash: Deno.env.get('JUSTISM_ADMIN_PASSWORD_HASH'),
   clientAddress(request) {
     // The hosted ingress adds a client address. Use a site-wide quota as well,
     // even if a deployment's forwarding chain cannot give a unique address.

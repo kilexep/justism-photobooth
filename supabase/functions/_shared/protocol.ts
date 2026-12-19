@@ -12,6 +12,12 @@ export type Identity = { studentId: string };
 export type SavedPhoto = { id: string; createdAt: string; expiresAt: string; frame: FrameId };
 export type FoundPhoto = SavedPhoto & { previewUrl: string; downloadUrl: string; urlExpiresAt: string };
 export type EventStatus = { expiresAt: string; demo: boolean };
+export type AdminSession = { token: string; expiresAt: string };
+export type AdminFilter = FrameId | 'all';
+export type AdminCursor = { createdAt: string; id: string };
+export type AdminCounts = Record<FrameId, number>;
+export type AdminPhoto = FoundPhoto & { studentId: string | null };
+export type AdminGallery = { photos: AdminPhoto[]; counts: AdminCounts; next: AdminCursor | null };
 
 export const isFrameId = (value: unknown): value is FrameId => value === 'standard' || value === 'startup';
 export const isUuid = (value: unknown): value is string => typeof value === 'string' &&

@@ -15,7 +15,7 @@ export default defineConfig(({ mode, command }) => {
   }
   return {
     base: './',
-    plugins: [react(), mockApi(env.JUSTISM_MOCK_PREVIEW === '1')],
+    plugins: [react(), mockApi(env.JUSTISM_MOCK_PREVIEW === '1', env.JUSTISM_MOCK_ADMIN_PASSWORD)],
     server: { strictPort: true },
     preview: { strictPort: true },
     build: { target: ['es2022', 'safari16'] },

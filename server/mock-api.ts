@@ -1,15 +1,17 @@
 import { Readable } from 'node:stream';
 import type { ReadableStream as NodeReadableStream } from 'node:stream/web';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { randomBytes } from 'node:crypto';
+import { createHmac, randomBytes } from 'node:crypto';
 import type { Plugin } from 'vite';
 import { createHandler } from '../supabase/functions/_shared/handler.ts';
 import { MockPhotoStore } from './mock-store.ts';
 
-export function mockApi(enablePreview: boolean): Plugin {
+export function mockApi(enablePreview: boolean, password = '2468'): Plugin {
   const store = new MockPhotoStore();
+  const secret = randomBytes(32).toString('hex');
+  const adminPasswordHash = createHmac('sha256', secret).update(`admin/password/v1:${password}`).digest('hex');
   const handle = createHandler({
-    store, secret: randomBytes(32).toString('hex'), cleanupSecret: randomBytes(32).toString('hex'),
+    store, secret, adminPasswordHash, cleanupSecret: randomBytes(32).toString('hex'),
     expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
     publicBase: '/api/mock', demo: true,
     clientAddress: () => 'loopback',

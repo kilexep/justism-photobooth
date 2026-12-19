@@ -8,6 +8,7 @@
 | --- | --- |
 | 학생 사진 조회 | [https://kilexep.github.io/justism-photobooth/](https://kilexep.github.io/justism-photobooth/) |
 | 운영자 촬영 | [https://kilexep.github.io/justism-photobooth/#/booth](https://kilexep.github.io/justism-photobooth/#/booth) |
+| 관리자 사진 목록 | [https://kilexep.github.io/justism-photobooth/#/admin](https://kilexep.github.io/justism-photobooth/#/admin) |
 
 Justism 전용 Supabase 무료 프로젝트(서울 리전)에 저장 API, 비공개 사진 버킷과 조회 테이블을 연결했습니다. 촬영 링크를 열면 바로 프레임을 선택할 수 있습니다. 시험 조회 기한은 2026년 12월 26일 오후 8시 58분(한국 시간)으로 설정했습니다. 행사 운영에 맞춘 실제 조회 종료 시각은 운영자가 확정해야 합니다.
 
@@ -24,10 +25,13 @@ npm.cmd run dev
 | --- | --- |
 | 학생 사진 조회 | [http://127.0.0.1:5173/](http://127.0.0.1:5173/) |
 | 운영자 촬영 | [http://127.0.0.1:5173/#/booth](http://127.0.0.1:5173/#/booth) |
+| 관리자 사진 목록 | [http://127.0.0.1:5173/#/admin](http://127.0.0.1:5173/#/admin) |
 
 Supabase 연결 정보 없이 실행하면 로컬 테스트 모드가 열립니다. 첫 프레임을 고르면 카메라 연결이 자동으로 시작됩니다. 카메라를 사용할 수 없는 경우 `테스트 영상 사용`을 선택할 수 있습니다. 연결된 카메라나 테스트 영상은 부스 화면을 계속 사용하는 동안 재사용합니다. 촬영 준비 화면에는 장식 없는 실시간 미리보기가 표시되고 `촬영 시작`을 누르면 첫 번째 컷의 프레임이 나타납니다. 각 컷은 10초 뒤 자동 촬영되며, 촬영 중에는 `즉시 촬영`으로 현재 컷을 바로 찍을 수 있습니다. 남은 시간이 5초가 되면 화면 중앙에 숫자가 표시되고 5·4·3·2·1초에 카운트다운 효과음이 재생됩니다. 촬영 순간에는 셔터음이 재생됩니다. 네 컷 합성이 완료되면 에어혼과 양쪽 색종이 효과가 한 번 재생됩니다. 네 컷 미리보기는 촬영 버튼 아래에 가로로 표시됩니다. 가상 학번 `00123`을 등록하고 다른 브라우저나 시크릿 창에서 같은 학번으로 사진을 조회하고 JPEG를 저장할 수 있습니다.
 
 테스트 데이터는 Vite 서버 프로세스의 메모리에 보관됩니다. 서버를 재시작하면 삭제됩니다. 로컬 테스트 모드는 루프백 주소에서 이용하며 테스트 화면에는 가상 정보 사용 안내가 표시됩니다.
+
+관리자 페이지의 로컬 데모 비밀번호는 기본값 `2468`이며, Git에서 제외되는 `.env.local`의 `JUSTISM_MOCK_ADMIN_PASSWORD`로 변경할 수 있습니다. 관리자 로그인 후 저장된 사진과 등록 학번을 확인하고 전체 또는 두 프레임별로 구분해 볼 수 있습니다. 각 목록의 사진 수가 표시되며 사진을 누르면 큰 미리보기가 열립니다.
 
 실서비스에서는 촬영 링크에서 첫 프레임을 선택하면 카메라 연결을 시작합니다. 최초에는 브라우저의 카메라 권한을 허용해야 합니다. 사진 합성, 학번 등록, 저장, 재촬영, 다음 팀과 프레임 변경 사이에도 같은 카메라 연결을 유지합니다. 학생 조회 화면으로 이동하거나 부스 페이지를 닫으면 카메라를 종료합니다. 카메라 연결이 실제로 중단된 경우 다시 연결할 수 있습니다. 사진 한 장에는 대표 학생 한 명의 학번을 등록합니다. 학생 조회 화면에는 학번 입력란 하나가 있으며, 해당 학번으로 등록된 촬영 결과를 모두 보여 줍니다.
 
@@ -84,13 +88,14 @@ npx.cmd --yes supabase@2.122.1 link --project-ref <project-ref>
 npx.cmd --yes supabase@2.122.1 db push --linked
 ```
 
-위 마이그레이션은 학번 조회 HMAC을 보관하는 사진 테이블, 업로드 중복 방지, 저장·조회 요청 제한과 비공개 버킷을 구성합니다. 학번·이름 조합을 사용하는 기존 조회 연결 테이블에서 이전할 때는 기존 사진의 처리 여부를 먼저 확정해야 하며, 전환 마이그레이션은 사진 레코드가 존재하면 실행을 중단합니다.
+위 마이그레이션은 학번 조회 HMAC과 관리자 화면용으로 암호화된 학번을 보관하는 사진 테이블, 업로드 중복 방지, 저장·조회 요청 제한, 관리자 세션과 비공개 버킷을 구성합니다. 학번·이름 조합을 사용하는 기존 조회 연결 테이블에서 이전할 때는 기존 사진의 처리 여부를 먼저 확정해야 하며, 전환 마이그레이션은 사진 레코드가 존재하면 실행을 중단합니다. 관리자 기능을 추가하는 마이그레이션은 기존 학번 전용 사진을 보존합니다.
 
 `supabase/functions/.env.example`을 복사해 `supabase/functions/.env.local`에 다음 실제 값을 설정합니다. 이 파일은 Git에서 제외됩니다.
 
 | 설정 | 값 |
 | --- | --- |
 | `JUSTISM_LOOKUP_SECRET` | 서로 다른 조회 키를 생성하는 32바이트 이상의 무작위 비밀값. 행사 사진이 모두 삭제될 때까지 동일한 값을 유지합니다. |
+| `JUSTISM_ADMIN_PASSWORD_HASH` | `JUSTISM_LOOKUP_SECRET`를 키로 `admin/password/v1:`과 관리자 비밀번호를 이어 붙인 문자열에 계산한 HMAC-SHA256의 소문자 16진수 값. |
 | `JUSTISM_CLEANUP_SECRET` | 삭제 작업을 승인하는 별도의 32바이트 이상의 무작위 비밀값 |
 | `JUSTISM_EXPIRES_AT` | 운영자가 확정한 조회 종료 시각. 시간대를 포함한 ISO 8601 형식으로 입력합니다. |
 | `JUSTISM_ALLOWED_ORIGIN` | 예시 `https://OWNER.github.io` (저장소 경로는 제외) |
@@ -103,6 +108,8 @@ npx.cmd --yes supabase@2.122.1 functions deploy justism --use-api --no-verify-jw
 ```
 
 촬영 링크에 접속한 사람은 계정 없이 사진을 저장할 수 있습니다. 서버는 사진 유효성, 행사 조회 기한과 저장 요청 빈도를 검사합니다. 저장 요청은 1분에 네트워크별 15회, 전체 120회까지 허용됩니다. 사진 조회는 별도의 요청 제한을 사용합니다. 사진 테이블과 Storage 버킷의 접근은 서버 기능을 통해 처리됩니다.
+
+등록 학번은 기존 조회용 HMAC과 별도로 AES-GCM으로 암호화해 저장합니다. 관리자는 서버에서 비밀번호를 확인한 뒤 30분 동안 사진 목록에 접근할 수 있으며, 로그아웃하면 세션이 해제됩니다. 관리자 비밀번호 확인은 네트워크별 시간당 5회, 전체 하루 12회의 실패 제한을 사용합니다. 관리자 기능을 추가하기 전에 저장된 사진 중 암호화된 학번이 없는 사진에는 학번 `확인 불가`가 표시됩니다.
 
 Supabase Vault에 `justism_url`(프로젝트 API URL)과 `justism_cleanup_secret`(함수에 설정한 동일한 삭제 비밀값)을 등록한 후 SQL Editor에서 [supabase/schedule-cleanup.sql](supabase/schedule-cleanup.sql)을 실행해 10분마다 삭제 작업을 예약합니다. 사진 조회와 서명 URL은 만료 시 즉시 차단되며, 삭제 작업은 파일 두 개와 사진 레코드를 제거합니다. 업로드 진행 중일 가능성이 있는 레코드는 유예 시간 후 삭제하며, 실패한 삭제는 다음 작업에서 재시도됩니다.
 
@@ -119,7 +126,7 @@ GitHub 저장소의 Settings → Secrets and variables → Actions → Variables
 
 Settings → Pages에서 Source를 **GitHub Actions**로 선택합니다. [.github/workflows/pages.yml](.github/workflows/pages.yml)이 테스트, 빌드와 Pages 배포를 실행합니다. 배포 설정에 Supabase service role 키 또는 비밀키를 넣지 않습니다. Vite 빌드는 상대 경로를 사용합니다.
 
-배포 URL 형식은 `https://OWNER.github.io/REPO/`이며, 운영자는 같은 URL 뒤에 `#/booth`를 붙여 사용합니다. 운영자가 방과 후 학교 단톡방에 학생용 공통 주소를 공유합니다. 관련 문서 [GitHub Pages 워크플로](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages).
+배포 URL 형식은 `https://OWNER.github.io/REPO/`이며, 운영자는 같은 URL 뒤에 `#/booth`를 붙여 촬영하고 `#/admin`에서 저장 사진을 관리합니다. 운영자가 방과 후 학교 단톡방에 학생용 공통 주소를 공유합니다. 관련 문서 [GitHub Pages 워크플로](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages).
 
 ### 3. 행사 전 검수
 

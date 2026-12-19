@@ -132,6 +132,7 @@ export default function Booth() {
     <header className="booth-header"><Brand booth />
       <div className="booth-header-actions">
         {!frame && !done && <a className="text-button" href="#/">학생 조회 화면</a>}
+        {!frame && !done && <a className="text-button" href="#/admin">관리자</a>}
         {fullscreen.supported && <button className="fullscreen-button text-button" aria-label={fullscreen.mode === 'active' ? '전체 화면 종료' : fullscreen.mode === 'paused' ? '전체 화면으로 복귀' : '전체 화면 전환'} aria-pressed={fullscreen.mode === 'active'} onClick={fullscreen.toggle}>⛶</button>}
       </div>
     </header>

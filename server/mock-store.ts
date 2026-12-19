@@ -1,4 +1,4 @@
-import type { PhotoRecord, PhotoStore, Reservation } from '../supabase/functions/_shared/handler.ts';
+import type { AdminQuery, PhotoRecord, PhotoStore, Reservation } from '../supabase/functions/_shared/handler.ts';
 
 type Entry = PhotoRecord & { reservation: Reservation; touchedAt: number };
 
@@ -8,6 +8,8 @@ export class MockPhotoStore implements PhotoStore {
   private entries = new Map<string, Entry>();
   private files = new Map<string, Blob>();
   private limits = new Map<string, number>();
+  private adminAttempts = new Map<string, { hits: number; expiresAt: number }>();
+  private adminSessions = new Map<string, string>();
   private now: () => number;
 
   constructor(now = Date.now) { this.now = now; }
@@ -65,6 +67,54 @@ export class MockPhotoStore implements PhotoStore {
     return this.consumeRate(`upload:${clientKey}`, 'upload:global', 15, 120);
   }
 
+  private adminLoginBuckets(clientKey: string) {
+    const hour = Math.floor(this.now() / 3600000);
+    const day = Math.floor(this.now() / 86400000);
+    return [
+      { key: `hour:${hour}:${clientKey}`, max: 5, expiresAt: (hour + 1) * 3600000 },
+      { key: `day:${day}:global`, max: 12, expiresAt: (day + 1) * 86400000 },
+    ];
+  }
+
+  async consumeAdminLogin(clientKey: string) {
+    for (const bucket of this.adminLoginBuckets(clientKey)) {
+      const hits = this.adminAttempts.get(bucket.key)?.hits ?? 0;
+      if (hits >= bucket.max) return false;
+      this.adminAttempts.set(bucket.key, { hits: hits + 1, expiresAt: bucket.expiresAt });
+    }
+    return true;
+  }
+
+  async openAdminSession(clientKey: string, tokenKey: string, expiresAt: string) {
+    this.adminSessions.set(tokenKey, expiresAt);
+    for (const bucket of this.adminLoginBuckets(clientKey)) {
+      const attempt = this.adminAttempts.get(bucket.key);
+      if (attempt && attempt.hits > 1) attempt.hits--;
+      else this.adminAttempts.delete(bucket.key);
+    }
+  }
+
+  async adminSessionExpiry(tokenKey: string) {
+    const expiry = this.adminSessions.get(tokenKey);
+    return expiry && Date.parse(expiry) > this.now() ? expiry : null;
+  }
+
+  async revokeAdminSession(tokenKey: string) { this.adminSessions.delete(tokenKey); }
+
+  async adminPhotos(query: AdminQuery) {
+    const rows = Array.from(this.entries.values())
+      .filter((row) => row.state === 'ready' && Date.parse(row.expiresAt) > this.now())
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
+    const counts = { standard: 0, startup: 0 };
+    for (const row of rows) counts[row.frame]++;
+    const before = query.before;
+    const photos = rows.filter((row) => (!query.frame || row.frame === query.frame) &&
+      (!before || row.createdAt < before.createdAt || (row.createdAt === before.createdAt && row.id < before.id)))
+      .slice(0, query.limit)
+      .map((row) => ({ ...this.record(row), requestId: row.reservation.requestId, studentIdCiphertext: row.reservation.studentIdCiphertext }));
+    return { photos, counts };
+  }
+
   private consumeRate(clientKey: string, globalKey: string, clientMax: number, globalMax: number) {
     const window = Math.floor(this.now() / 60000);
     const consume = (key: string, max: number) => {
@@ -92,6 +142,8 @@ export class MockPhotoStore implements PhotoStore {
     for (const key of this.limits.keys()) {
       if (Number(key.split(':')[0]) < Math.floor(this.now() / 60000) - 60) this.limits.delete(key);
     }
+    for (const [key, attempt] of this.adminAttempts) if (attempt.expiresAt <= this.now()) this.adminAttempts.delete(key);
+    for (const [key, expiry] of this.adminSessions) if (Date.parse(expiry) <= this.now()) this.adminSessions.delete(key);
     return deleted;
   }
 

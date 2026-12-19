@@ -831,3 +831,64 @@ test('home screen manifest launches the booth in standalone mode under the Pages
   await expect(page.getByRole('heading', { name: '프레임을 선택하세요.' })).toBeVisible();
   await context.close();
 });
+
+test('admin gallery requires a password and shows saved student numbers by frame', async ({ browser, browserName, baseURL }, info) => {
+  const context = await browser.newContext({ viewport: { width: 834, height: 1194 } });
+  const page = await context.newPage();
+  try {
+    const api = new URL('/api/mock/', baseURL).href;
+    const studentIds = browserName === 'chromium' ? ['007701', '007702'] : ['007711', '007712'];
+    const [photo, preview] = await Promise.all([
+      sharp({ create: { width: 6192, height: 18456, channels: 3, background: '#275e7a' } }).jpeg().toBuffer(),
+      sharp({ create: { width: 516, height: 1538, channels: 3, background: '#275e7a' } }).jpeg().toBuffer(),
+    ]);
+    for (const [index, frame] of ['standard', 'startup'].entries()) {
+      const response = await page.request.post(`${api}save`, { multipart: {
+        studentId: studentIds[index], frame, requestId: crypto.randomUUID(),
+        photo: { name: 'photo.jpg', mimeType: 'image/jpeg', buffer: photo },
+        preview: { name: 'preview.jpg', mimeType: 'image/jpeg', buffer: preview },
+      } });
+      expect(response.ok()).toBe(true);
+    }
+
+    expect((await page.request.get(`${api}admin-photos`)).status()).toBe(401);
+    await page.goto(`${baseURL}#/booth`);
+    await page.getByRole('link', { name: '관리자', exact: true }).click();
+    await expect(page.getByRole('heading', { name: '관리자 페이지' })).toBeVisible();
+    await expect(page.locator('.admin-photo-card')).toHaveCount(0);
+    await page.getByLabel('비밀번호').fill('0000');
+    await page.getByRole('button', { name: '관리자 로그인' }).click();
+    await expect(page.getByRole('alert')).toContainText('관리자 비밀번호를 확인해 주세요.');
+    await page.getByLabel('비밀번호').fill('2468');
+    await page.getByRole('button', { name: '관리자 로그인' }).click();
+    await expect(page.getByRole('heading', { name: '저장된 사진' })).toBeVisible();
+
+    const cards = page.locator('.admin-photo-card');
+    const first = cards.filter({ hasText: studentIds[0] });
+    const second = cards.filter({ hasText: studentIds[1] });
+    await expect(first).toContainText('Justism Standard');
+    await expect(second).toContainText('Startup Edition');
+    await first.scrollIntoViewIfNeeded();
+    await expect.poll(() => first.locator('img').evaluate((image) => (image as HTMLImageElement).naturalWidth)).toBe(516);
+
+    await page.getByRole('button', { name: /Justism Standard/ }).click();
+    await expect(first).toBeVisible();
+    await expect(second).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /Justism Standard/ })).toHaveAttribute('aria-pressed', 'true');
+    await page.getByRole('button', { name: /Startup Edition/ }).click();
+    await expect(second).toBeVisible();
+    await expect(first).toHaveCount(0);
+    await page.getByRole('button', { name: /^전체/ }).click();
+    await expect(first).toBeVisible();
+    await expect(second).toBeVisible();
+    await page.screenshot({ path: info.outputPath('admin-gallery.png'), fullPage: true });
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+    await page.getByRole('button', { name: '로그아웃' }).click();
+    await expect(page.getByRole('heading', { name: '관리자 페이지' })).toBeVisible();
+    await expect(cards).toHaveCount(0);
+    await page.reload();
+    await expect(page.getByRole('heading', { name: '관리자 페이지' })).toBeVisible();
+  } finally { await context.close(); }
+});

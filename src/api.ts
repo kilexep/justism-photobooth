@@ -1,5 +1,5 @@
 import type { Composite } from './composite';
-import { isFrameId, isUuid, type EventStatus, type FoundPhoto, type FrameId, type Identity, type SavedPhoto } from '../supabase/functions/_shared/protocol';
+import { isFrameId, isUuid, type AdminCursor, type AdminFilter, type AdminGallery, type AdminSession, type EventStatus, type FoundPhoto, type FrameId, type Identity, type SavedPhoto } from '../supabase/functions/_shared/protocol';
 
 const projectUrl = import.meta.env.VITE_SUPABASE_URL?.trim() ?? '';
 const publishableKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim() ?? '';
@@ -20,6 +20,9 @@ export function apiMessage(error: unknown) {
     network: '네트워크 연결을 확인하고 다시 시도해 주세요.',
     unavailable: '서버 응답을 받지 못했습니다. 잠시 후 다시 시도해 주세요.',
     rate_limited: '잠시 후 다시 시도해 주세요.',
+    admin_rate_limited: '로그인 시도가 많습니다. 잠시 후 다시 시도해 주세요.',
+    bad_password: '관리자 비밀번호를 확인해 주세요.',
+    admin_unauthorized: '관리자 로그인이 필요합니다.',
     bad_input: '입력 정보를 확인해 주세요.',
     bad_image: '사진 파일을 확인하지 못했습니다.',
     too_large: '사진 용량이 너무 큽니다. 운영자에게 알려 주세요.',
@@ -95,4 +98,29 @@ export async function downloadPhoto(photo: FoundPhoto, signal: AbortSignal) {
     if (blob.type !== 'image/jpeg' || blob.size === 0) throw new ApiError('unavailable');
     return blob;
   }, signal, 120000);
+}
+
+export async function adminLogin(password: string, signal?: AbortSignal) {
+  const session = await json<AdminSession>('admin-login', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password }),
+  }, signal);
+  if (!/^[0-9a-f]{64}$/.test(session?.token ?? '') || !Number.isFinite(Date.parse(session.expiresAt))) throw new ApiError('unavailable');
+  return session;
+}
+
+export async function adminPhotos(token: string, filter: AdminFilter, before: AdminCursor | null, signal?: AbortSignal) {
+  const query = new URLSearchParams({ frame: filter });
+  if (before) { query.set('beforeCreatedAt', before.createdAt); query.set('beforeId', before.id); }
+  const result = await json<AdminGallery>(`admin-photos?${query}`, { headers: { 'x-justism-admin': token } }, signal);
+  if (!Array.isArray(result.photos) || result.photos.some((photo) => !isUuid(photo.id) || !isFrameId(photo.frame) ||
+    (photo.studentId !== null && (typeof photo.studentId !== 'string' || !/^\d+$/.test(photo.studentId)))) ||
+    !Number.isSafeInteger(result.counts?.standard) || !Number.isSafeInteger(result.counts?.startup) ||
+    (result.next !== null && (!isUuid(result.next?.id) || !Number.isFinite(Date.parse(result.next.createdAt))))) {
+    throw new ApiError('unavailable');
+  }
+  return result;
+}
+
+export async function adminLogout(token: string) {
+  await json<{ ok: boolean }>('admin-logout', { method: 'POST', headers: { 'x-justism-admin': token } });
 }
