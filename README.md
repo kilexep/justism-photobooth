@@ -2,6 +2,15 @@
 
 학교 축제에서 운영자 iPad 한 대로 네 컷을 촬영하고 학생이 공용 링크에서 자신의 사진을 받는 웹사이트입니다. React, TypeScript, Vite 정적 앱과 Supabase 서버 기능으로 구성했습니다.
 
+## 현재 배포
+
+| 화면 | HTTPS 주소 |
+| --- | --- |
+| 학생 사진 조회 | [https://kilexep.github.io/justism-photobooth/](https://kilexep.github.io/justism-photobooth/) |
+| 운영자 촬영 | [https://kilexep.github.io/justism-photobooth/#/booth](https://kilexep.github.io/justism-photobooth/#/booth) |
+
+Justism 전용 Supabase 무료 프로젝트(서울 리전)에 저장 API, 비공개 사진 버킷과 조회 테이블을 연결했습니다. 운영자 계정 정보는 작업공간의 Git 제외 파일 `.local-data/justism-operator-login.txt`에 보관합니다. 시험 조회 기한은 2026년 12월 26일 오후 8시 58분(한국 시간)으로 설정했습니다. 행사 운영에 맞춘 실제 조회 종료 시각은 운영자가 확정해야 합니다.
+
 ## 로컬에서 사용하기
 
 Node.js 22.18 이상을 설치한 Windows PowerShell에서 프로젝트 루트를 열고 실행합니다.

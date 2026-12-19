@@ -1,7 +1,7 @@
 -- Run after creating the Vault secrets justism_url (project API URL) and
 -- justism_cleanup_secret (same value as JUSTISM_CLEANUP_SECRET in the function).
 create extension if not exists pg_cron;
-create extension if not exists pg_net;
+create extension if not exists pg_net with schema extensions;
 
 do $$
 begin
