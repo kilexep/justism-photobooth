@@ -1,0 +1,7 @@
+project_id = "justism-photobooth"
+
+[auth]
+enable_signup = false
+
+[functions.justism]
+verify_jwt = false
