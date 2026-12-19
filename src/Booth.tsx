@@ -9,6 +9,7 @@ import { emptyIdentity, IdentityFields } from './IdentityFields';
 import { Brand, DemoNotice, Retention, useEventStatus } from './ui';
 import { useBoothFullscreen } from './use-booth-fullscreen';
 import { useCamera } from './use-camera';
+import { useCaptureSounds } from './use-capture-sounds';
 
 function ChooseFrame({ onSelect, status, statusError, onRetry }: {
   onSelect: (frame: Frame) => void; status: EventStatus | null; statusError: string; onRetry: () => void;
@@ -26,7 +27,6 @@ function ChooseFrame({ onSelect, status, statusError, onRetry }: {
         <span className="frame-select">이 프레임으로 촬영 <span aria-hidden="true">→</span></span>
       </button>)}
     </div>
-    <p className="choose-tip">iPad를 가로로 두면 더 큰 미리보기로 촬영할 수 있어요.</p>
   </section>;
 }
 
@@ -93,6 +93,7 @@ export default function Booth() {
   const fullscreen = useBoothFullscreen();
   const cameraVideo = useRef<HTMLVideoElement>(null);
   const camera = useCamera(cameraVideo, fullscreen.markCameraRequest);
+  const sounds = useCaptureSounds();
 
   useEffect(() => {
     const manifest = document.createElement('link');
@@ -129,6 +130,6 @@ export default function Booth() {
     {done ? <section className="booth-content completion-panel" role="status"><div className="completion-icon" aria-hidden="true">✓</div><h1>사진 저장 완료!</h1><p>등록한 학번과 이름으로 언제든 사진을 찾아보세요.</p><button className="button primary" onClick={() => { fullscreen.resume(); reset(); }}>다음 팀 촬영 <span aria-hidden="true">→</span></button></section> :
       !frame ? <ChooseFrame onSelect={selectFrame} status={status} statusError={statusError} onRetry={retry} /> :
       result ? <Review frame={frame} result={result} status={status} useKeypad={fullscreen.useKeypad} resumeFullscreen={fullscreen.resume} onRetake={() => { void camera.resume(); setResult(null); }} onSaved={onSaved} /> :
-      <CaptureSession frame={frame} camera={camera} demo={apiMode === 'demo'} resumeFullscreen={fullscreen.resume} onCancel={() => { fullscreen.resume(); reset(); }} onFinished={onFinished} />}
+      <CaptureSession frame={frame} camera={camera} sounds={sounds} demo={apiMode === 'demo'} resumeFullscreen={fullscreen.resume} onCancel={() => { fullscreen.resume(); reset(); }} onFinished={onFinished} />}
   </div>;
 }

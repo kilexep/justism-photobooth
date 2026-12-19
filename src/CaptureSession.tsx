@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { composePhoto, type Composite } from './composite';
-import { captureFrame, drawSlot, loadFrameAssets, releaseShots, type Frame, type FrameAssets } from './frames';
+import { captureFrame, drawCameraPreview, drawSlot, loadFrameAssets, releaseShots, type Frame, type FrameAssets } from './frames';
 import type { CameraController } from './use-camera';
+import type { CaptureSounds } from './use-capture-sounds';
 
 export const SHOT_SECONDS = 7;
 const TRANSITION_MS = 650;
@@ -16,8 +17,8 @@ function SlotPreview({ assets, index, shot }: { assets: FrameAssets; index: numb
   return <canvas ref={canvas} width={180} height={145} aria-hidden="true" />;
 }
 
-export default function CaptureSession({ frame, camera, demo, resumeFullscreen, onCancel, onFinished }: {
-  frame: Frame; camera: CameraController; demo: boolean; resumeFullscreen: () => void; onCancel: () => void; onFinished: (result: Composite) => void;
+export default function CaptureSession({ frame, camera, sounds, demo, resumeFullscreen, onCancel, onFinished }: {
+  frame: Frame; camera: CameraController; sounds: CaptureSounds; demo: boolean; resumeFullscreen: () => void; onCancel: () => void; onFinished: (result: Composite) => void;
 }) {
   const [assets, setAssets] = useState<FrameAssets | null>(null);
   const [assetError, setAssetError] = useState('');
@@ -31,7 +32,9 @@ export default function CaptureSession({ frame, camera, demo, resumeFullscreen, 
   const shots = useRef<HTMLCanvasElement[]>([]);
   const liveCanvas = useRef<HTMLCanvasElement>(null);
   const { canCapture, currentImage, invalidate, interruption, connect } = camera;
+  const { unlock, play, stop } = sounds;
   const index = phase === 'transition' ? Math.max(0, completed - 1) : Math.min(completed, 3);
+  const ratio = frame.slots[0].width / frame.slots[0].height;
 
   useEffect(() => {
     setCameraStalled(false);
@@ -49,32 +52,34 @@ export default function CaptureSession({ frame, camera, demo, resumeFullscreen, 
     return () => controller.abort();
   }, [frame, assetAttempt]);
 
-  useEffect(() => () => releaseShots(shots.current), []);
+  useEffect(() => () => { stop(); releaseShots(shots.current); }, [stop]);
 
   useEffect(() => {
-    if (!assets) return;
+    if (phase !== 'prepare' && phase !== 'shooting' && phase !== 'transition') return;
     let id = 0;
     const draw = () => {
       const canvas = liveCanvas.current;
       const context = canvas?.getContext('2d', { alpha: false });
-      if (context && (phase === 'prepare' || phase === 'shooting' || phase === 'transition')) {
+      if (context) {
         const source = phase === 'transition' ? shots.current[index] : canCapture() ? currentImage() ?? undefined : undefined;
-        drawSlot(context, assets, index, source);
+        if (phase === 'prepare') drawCameraPreview(context, ratio, source);
+        else if (assets) drawSlot(context, assets, index, source);
       }
       id = requestAnimationFrame(draw);
     };
     id = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(id);
-  }, [assets, phase, index, canCapture, currentImage]);
+  }, [assets, phase, index, ratio, canCapture, currentImage]);
 
   const takeShot = useCallback(() => {
-    if ((phase !== 'prepare' && phase !== 'shooting') || !assets || completed >= 4 || shots.current.length !== completed || !canCapture()) return false;
+    if (phase !== 'shooting' || !assets || completed >= 4 || shots.current.length !== completed || !canCapture()) return false;
     const image = currentImage();
     if (!image || !canCapture()) return false;
     // Both countdown and manual shutter share the synchronous shot-count
     // guard, so a tap at zero cannot capture the same slot twice.
     try {
       shots.current.push(captureFrame(image));
+      play('shutter');
       setCompleted(shots.current.length);
       setPhase('transition');
       return true;
@@ -82,13 +87,19 @@ export default function CaptureSession({ frame, camera, demo, resumeFullscreen, 
       invalidate();
       return false;
     }
-  }, [phase, assets, completed, canCapture, currentImage, invalidate]);
+  }, [phase, assets, completed, canCapture, currentImage, invalidate, play]);
 
   useEffect(() => {
     if (phase !== 'shooting') return;
     let deadline: number | null = null;
+    let lastCue: number | null = null;
     let lastInterruption = interruption.current;
-    const reset = () => { deadline = null; setRemaining(SHOT_SECONDS); };
+    const reset = () => {
+      if (deadline !== null) stop();
+      deadline = null;
+      lastCue = null;
+      setRemaining(SHOT_SECONDS);
+    };
     const tick = () => {
       if (shots.current.length !== completed) return;
       if (!canCapture() || lastInterruption !== interruption.current) {
@@ -98,6 +109,10 @@ export default function CaptureSession({ frame, camera, demo, resumeFullscreen, 
       if (deadline === null) deadline = now + SHOT_SECONDS * 1000;
       const seconds = Math.max(0, Math.ceil((deadline - now) / 1000));
       setRemaining(seconds);
+      if (seconds >= 1 && seconds <= 3 && seconds !== lastCue) {
+        lastCue = seconds;
+        play('countdown');
+      }
       if (now < deadline) return;
       if (!takeShot()) reset();
     };
@@ -105,7 +120,7 @@ export default function CaptureSession({ frame, camera, demo, resumeFullscreen, 
     tick();
     const timer = setInterval(tick, 40);
     return () => { clearInterval(timer); document.removeEventListener('visibilitychange', reset); };
-  }, [phase, completed, canCapture, interruption, takeShot]);
+  }, [phase, completed, canCapture, interruption, takeShot, play, stop]);
 
   useEffect(() => {
     if (phase !== 'transition') return;
@@ -133,7 +148,7 @@ export default function CaptureSession({ frame, camera, demo, resumeFullscreen, 
   const shooting = phase === 'shooting' || phase === 'transition';
   const composing = phase === 'compose' || phase === 'compose-error';
   const paused = phase === 'shooting' && !camera.ready;
-  const canShoot = camera.ready && !!assets && (phase === 'prepare' || phase === 'shooting');
+  const canShoot = camera.ready && !!assets;
   const reconnect = camera.state === 'error' || (camera.state === 'active' && !camera.ready && (paused || cameraStalled));
 
   return <section className="capture-page booth-content" aria-label="촬영 화면">
@@ -144,7 +159,7 @@ export default function CaptureSession({ frame, camera, demo, resumeFullscreen, 
     <div className={`capture-grid ${composing ? 'is-composing' : ''}`}>
       <div className="camera-column">
         <div className="viewfinder" style={{ aspectRatio: `${frame.slots[0].width} / ${frame.slots[0].height}` }}>
-          <canvas ref={liveCanvas} width={960} height={773} data-testid="live-preview" aria-label="프레임이 적용된 카메라 미리보기" />
+          <canvas ref={liveCanvas} width={960} height={773} data-testid="live-preview" aria-label={phase === 'prepare' ? '카메라 미리보기' : '프레임이 적용된 카메라 미리보기'} />
           {!assets && !composing && <div className="viewfinder-message">{assetError ? '프레임을 불러올 수 없습니다.' : '프레임을 불러오는 중…'}</div>}
           {paused && <div className="viewfinder-message">촬영 일시 정지</div>}
           {phase === 'shooting' && !paused && remaining <= 3 && <div className="final-count" aria-hidden="true">{Math.max(1, remaining)}</div>}
@@ -165,17 +180,17 @@ export default function CaptureSession({ frame, camera, demo, resumeFullscreen, 
             <button className="button secondary" type="button" onClick={() => void connect()}>카메라 다시 연결</button>
             {demo && <button className="button secondary" type="button" onClick={() => void connect(true)}>테스트 영상 사용</button>}
           </div>}
-          {phase === 'prepare' && <button className="button primary" type="button" disabled={!canShoot} onClick={() => { resumeFullscreen(); setPhase('shooting'); }}>촬영 시작 <span aria-hidden="true">→</span></button>}
+          {phase === 'prepare' && <button className="button primary" type="button" disabled={!canShoot} onClick={() => { unlock(); resumeFullscreen(); setPhase('shooting'); }}>촬영 시작 <span aria-hidden="true">→</span></button>}
           {shooting && <div className="timer-line"><span>{paused ? '현재 컷부터 다시 시작합니다.' : phase === 'transition' ? '찰칵! 다음 컷을 준비합니다.' : '포즈를 취해 주세요!'}</span><strong role="timer" data-testid="countdown">{paused ? SHOT_SECONDS : phase === 'transition' ? '✓' : remaining}<small>{phase !== 'transition' && '초'}</small></strong></div>}
-          <button className="button secondary immediate-shutter" type="button" disabled={!canShoot} onClick={() => { if (takeShot()) resumeFullscreen(); }}>즉시 촬영</button>
+          {shooting && <button className="button secondary immediate-shutter" type="button" disabled={!canShoot || phase !== 'shooting'} onClick={() => { unlock(); if (takeShot()) resumeFullscreen(); }}>즉시 촬영</button>}
         </div>}
       </div>
       <aside className="progress-panel" aria-label="네 컷 진행 상황">
         <div className="progress-heading"><span>촬영 진행</span><strong data-testid="shot-count">{completed} / 4</strong></div>
         <ol className="shot-list">
-          {frame.slots.map((_, slotIndex) => <li key={slotIndex} className={`${slotIndex < completed ? 'shot-done' : ''} ${slotIndex === index && !composing && slotIndex >= completed ? 'shot-current' : ''}`}>
+          {frame.slots.map((_, slotIndex) => <li key={slotIndex} className={`${slotIndex < completed ? 'shot-done' : ''} ${slotIndex === index && phase === 'shooting' ? 'shot-current' : ''}`}>
             <div className="shot-image">{assets && <SlotPreview assets={assets} index={slotIndex} shot={shots.current[slotIndex]} />}</div>
-            <div className="shot-caption"><span>0{slotIndex + 1}</span><span>{slotIndex < completed ? '완료' : slotIndex === index && !composing ? '현재 컷' : '대기'}</span></div>
+            <div className="shot-caption"><span>0{slotIndex + 1}</span><span>{slotIndex < completed ? '완료' : slotIndex === index && phase === 'shooting' ? '현재 컷' : '대기'}</span></div>
           </li>)}
         </ol>
       </aside>

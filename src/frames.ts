@@ -58,6 +58,20 @@ export function drawMirroredCover(
   context.restore();
 }
 
+export function drawCameraPreview(
+  context: CanvasRenderingContext2D, ratio: number,
+  source?: HTMLVideoElement | HTMLCanvasElement,
+) {
+  const { width, height } = context.canvas;
+  context.fillStyle = '#41413d';
+  context.fillRect(0, 0, width, height);
+  if (source) {
+    const sw = source instanceof HTMLVideoElement ? source.videoWidth : source.width;
+    const sh = source instanceof HTMLVideoElement ? source.videoHeight : source.height;
+    if (sw && sh) drawMirroredCover(context, source, sw, sh, { x: 0, y: 0, width, height }, ratio);
+  }
+}
+
 export function drawSlot(
   context: CanvasRenderingContext2D, assets: FrameAssets, index: number,
   source?: HTMLVideoElement | HTMLCanvasElement,
@@ -65,13 +79,7 @@ export function drawSlot(
   const { frame, preview } = assets;
   const slot = frame.slots[index];
   const { width, height } = context.canvas;
-  context.fillStyle = '#41413d';
-  context.fillRect(0, 0, width, height);
-  if (source) {
-    const sw = source instanceof HTMLVideoElement ? source.videoWidth : source.width;
-    const sh = source instanceof HTMLVideoElement ? source.videoHeight : source.height;
-    if (sw && sh) drawMirroredCover(context, source, sw, sh, { x: 0, y: 0, width, height }, slot.width / slot.height);
-  }
+  drawCameraPreview(context, slot.width / slot.height, source);
   const scale = frame.previewWidth / frame.width;
   context.drawImage(preview, slot.x * scale, slot.y * scale, slot.width * scale, slot.height * scale, 0, 0, width, height);
 }
