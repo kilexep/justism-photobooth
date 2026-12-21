@@ -101,6 +101,8 @@ Chrome의 Web Audio 검수에서 3·2·1초마다 효과음이 한 번씩 재생
 
 실제 Supabase 마이그레이션 및 Edge Function 배포 후 두 프레임으로 생성한 가상 사진을 저장했습니다. 서버의 관리자 인증, 학번 전용 학생 조회, 두 프레임 필터와 516 × 1,538px 합성 미리보기, 로그아웃 후 접근 차단을 확인했습니다.
 
+촬영, 학생 조회, 관리자 화면의 직접 접속 주소를 각각 `/booth/`, `/lookup/`, `/admin/`으로 분리했습니다. 배포용 정적 빌드가 각 경로의 HTML을 생성하며, 기존 루트와 해시 주소는 해당 화면의 새 주소로 연결됩니다. 촬영 화면의 학생 조회 버튼을 제거하고 홈 화면 매니페스트의 시작 주소를 `/booth/`로 변경했습니다. Chrome 및 Windows WebKit에서 각 새 주소의 직접 접속과 새로고침, 이전 링크 연결, 프레임 이미지 로딩, 관리자 페이지 이동 및 로그인, 홈 화면 시작 주소를 확인했습니다. Chromium의 카메라 권한 응답 대기와 프레임 변경 중 이동 시험도 통과했습니다.
+
 ## 인수인계 체크리스트
 
 | 원래 검수 항목 | 상태 및 확인 범위 |
@@ -120,10 +122,11 @@ Chrome의 Web Audio 검수에서 3·2·1초마다 효과음이 한 번씩 재생
 
 ## 현재 실행 및 배포 상태
 
-- 로컬 학생 화면 [http://127.0.0.1:5173/](http://127.0.0.1:5173/)
-- 로컬 운영자 화면 [http://127.0.0.1:5173/#/booth](http://127.0.0.1:5173/#/booth)
+- 로컬 학생 화면 [http://127.0.0.1:5173/lookup/](http://127.0.0.1:5173/lookup/)
+- 로컬 운영자 화면 [http://127.0.0.1:5173/booth/](http://127.0.0.1:5173/booth/)
+- 로컬 관리자 화면 [http://127.0.0.1:5173/admin/](http://127.0.0.1:5173/admin/)
 - 로컬 데모 서버에는 Chrome 시험에서 얻은 가상 사진 두 장을 등록해 두었습니다. `00123` / `테스트가`로 조회할 수 있습니다. 서버를 재시작하면 테스트 데이터가 삭제됩니다.
-- 실제 [학생 조회](https://kilexep.github.io/justism-photobooth/)와 [운영자 촬영](https://kilexep.github.io/justism-photobooth/#/booth) 주소를 배포했습니다. [GitHub 저장소](https://github.com/kilexep/justism-photobooth)의 `main`과 GitHub Actions를 연결했습니다. [최초 정상 Pages 배포 기록](https://github.com/kilexep/justism-photobooth/actions/runs/50484713974).
+- 실제 [학생 조회](https://kilexep.github.io/justism-photobooth/lookup/), [운영자 촬영](https://kilexep.github.io/justism-photobooth/booth/), [관리자 화면](https://kilexep.github.io/justism-photobooth/admin/) 주소를 사용합니다. [GitHub 저장소](https://github.com/kilexep/justism-photobooth)의 `main`과 GitHub Actions를 연결했습니다. [최초 정상 Pages 배포 기록](https://github.com/kilexep/justism-photobooth/actions/runs/50484713974).
 - Supabase는 새 Justism 무료 조직, 서울 리전의 전용 프로젝트로 연결했습니다. 서버 비밀값은 Git 제외 파일에 보관했습니다. 촬영 링크는 계정 없이 사용할 수 있고, 공개 가입은 비활성화되어 있습니다.
 - 시험 조회 기한은 2026년 12월 26일 오후 8시 58분(한국 시간)입니다. 행사 실제 보관 기간은 행사 종료 후 7일을 후보로 하며 운영자가 정확한 시각을 확정해야 합니다. 대표 학생 한 명을 등록하는 흐름을 구현했습니다.
 

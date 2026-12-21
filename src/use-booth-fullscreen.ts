@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { currentRoute } from './routes';
 
 type SafariDocument = Document & {
   webkitFullscreenEnabled?: boolean;
@@ -105,7 +106,7 @@ export function useBoothFullscreen() {
       document.removeEventListener('visibilitychange', visibility);
       document.removeEventListener('keydown', escape, true);
       window.removeEventListener('orientationchange', interrupted);
-      if (window.location.hash !== '#/booth' && fullscreenElement() === document.documentElement) {
+      if (currentRoute() !== 'booth' && fullscreenElement() === document.documentElement) {
         void exitNativeFullscreen().catch(() => {});
       }
     };

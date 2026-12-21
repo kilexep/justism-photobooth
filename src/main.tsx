@@ -4,27 +4,33 @@ import { flushSync } from 'react-dom';
 import Student from './Student';
 import Booth from './Booth';
 import Admin from './Admin';
+import { currentRoute } from './routes';
 import './styles.css';
-
-const currentRoute = () => window.location.hash === '#/booth' ? 'booth' : window.location.hash === '#/admin' ? 'admin' : 'student';
 
 function App() {
   const [view, setView] = useState(currentRoute);
   const [page, setPage] = useState(0);
   useEffect(() => {
-    const route = () => { setView(currentRoute()); setPage((value) => value + 1); window.scrollTo(0, 0); };
+    let activeView = currentRoute();
+    const showRoute = (force = false) => {
+      const next = currentRoute();
+      if (!force && next === activeView) return;
+      activeView = next;
+      setView(next); setPage((value) => value + 1); window.scrollTo(0, 0);
+    };
+    const route = () => showRoute();
     const clear = () => flushSync(() => setPage((value) => value + 1));
-    const resume = (event: PageTransitionEvent) => { if (event.persisted) route(); };
-    window.addEventListener('hashchange', route);
+    const resume = (event: PageTransitionEvent) => { if (event.persisted) showRoute(true); };
+    window.addEventListener('popstate', route);
     window.addEventListener('pagehide', clear);
     window.addEventListener('pageshow', resume);
     return () => {
-      window.removeEventListener('hashchange', route);
+      window.removeEventListener('popstate', route);
       window.removeEventListener('pagehide', clear);
       window.removeEventListener('pageshow', resume);
     };
   }, []);
-  useEffect(() => { document.title = view === 'booth' ? 'Justism | 운영자 촬영' : view === 'admin' ? 'Justism | 관리자' : 'Justism | 사진 찾기'; }, [view]);
+  useEffect(() => { document.title = view === 'booth' ? 'Justism | 사진 촬영' : view === 'admin' ? 'Justism | 관리자' : 'Justism | 사진 조회'; }, [view]);
   if (view === 'admin') return <Admin key={`admin-${page}`} />;
   return view === 'booth' ? <Booth key={`booth-${page}`} /> : <Student key={`student-${page}`} />;
 }

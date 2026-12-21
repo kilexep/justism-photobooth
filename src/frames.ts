@@ -1,12 +1,13 @@
 import manifest from './frame-manifest.json';
 import type { FrameId } from '../supabase/functions/_shared/protocol';
+import { siteUrl } from './routes';
 
 export type Rect = { x: number; y: number; width: number; height: number };
 export type Frame = (typeof manifest)[number] & { id: FrameId };
 export type FrameAssets = { frame: Frame; preview: HTMLImageElement; pack: Blob };
 
 export const frames = manifest as Frame[];
-export const assetUrl = (name: string) => `${import.meta.env.BASE_URL}frames/${name}`;
+export const assetUrl = (name: string) => siteUrl(`frames/${name}`);
 
 export function loadImage(url: string, signal: AbortSignal): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {

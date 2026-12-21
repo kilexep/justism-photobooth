@@ -7,6 +7,7 @@ import Celebration from './Celebration';
 import type { Composite } from './composite';
 import { assetUrl, frames, type Frame } from './frames';
 import { emptyIdentity, IdentityFields } from './IdentityFields';
+import { navigate, pageUrl, siteUrl } from './routes';
 import { Brand, DemoNotice, Retention, useEventStatus } from './ui';
 import { useBoothFullscreen } from './use-booth-fullscreen';
 import { useCamera } from './use-camera';
@@ -103,10 +104,11 @@ export default function Booth() {
   const sounds = useCaptureSounds();
 
   useEffect(() => {
-    const manifest = document.createElement('link');
+    const existing = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
+    const manifest = existing ?? document.createElement('link');
     manifest.rel = 'manifest';
-    manifest.href = `${import.meta.env.BASE_URL}booth.webmanifest`;
-    document.head.append(manifest);
+    manifest.href = siteUrl('booth.webmanifest?v=2');
+    if (!existing) document.head.append(manifest);
     return () => manifest.remove();
   }, []);
 
@@ -131,8 +133,7 @@ export default function Booth() {
     <video className="booth-camera-source" ref={cameraVideo} muted playsInline aria-hidden="true" />
     <header className="booth-header"><Brand booth />
       <div className="booth-header-actions">
-        {!frame && !done && <a className="text-button" href="#/">학생 조회 화면</a>}
-        {!frame && !done && <a className="text-button" href="#/admin">관리자</a>}
+        {!frame && !done && <a className="text-button" href={pageUrl('admin')} onClick={navigate}>관리자</a>}
         {fullscreen.supported && <button className="fullscreen-button text-button" aria-label={fullscreen.mode === 'active' ? '전체 화면 종료' : fullscreen.mode === 'paused' ? '전체 화면으로 복귀' : '전체 화면 전환'} aria-pressed={fullscreen.mode === 'active'} onClick={fullscreen.toggle}>⛶</button>}
       </div>
     </header>

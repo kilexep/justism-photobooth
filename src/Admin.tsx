@@ -3,6 +3,7 @@ import type { FormEvent } from 'react';
 import type { AdminCursor, AdminFilter, AdminGallery, AdminPhoto, AdminSession } from '../supabase/functions/_shared/protocol';
 import { adminLogin, adminLogout, adminPhotos, ApiError, apiMessage } from './api';
 import { frames } from './frames';
+import { navigate, pageUrl } from './routes';
 import { Brand, formatDate } from './ui';
 
 const emptyGallery: AdminGallery = { photos: [], counts: { standard: 0, startup: 0 }, next: null };
@@ -161,7 +162,7 @@ export default function Admin() {
     <header className="booth-header">
       <Brand booth />
       <div className="booth-header-actions">
-        <a className="text-button" href="#/booth">촬영 화면</a>
+        <a className="text-button" href={pageUrl('booth')} onClick={navigate}>촬영 화면</a>
         {session && <button type="button" className="text-button" onClick={() => endSession()}>로그아웃</button>}
       </div>
     </header>

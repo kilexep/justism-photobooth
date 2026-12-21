@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef } from 'react';
+import { siteUrl } from './routes';
 
 type Sound = 'countdown' | 'shutter' | 'button' | 'airhorn';
 const sounds: Sound[] = ['countdown', 'shutter', 'button', 'airhorn'];
 // Version static WAV URLs when their contents change to refresh browser caches.
-const soundUrl = (sound: Sound | 'silence') => `${import.meta.env.BASE_URL}sounds/${sound}.wav?v=3`;
+const soundUrl = (sound: Sound | 'silence') => siteUrl(`sounds/${sound}.wav?v=3`);
 
 type AudioSession = { type: string };
 type WebAudioPlayer = { context: AudioContext; buffers: Partial<Record<Sound, AudioBuffer>> };

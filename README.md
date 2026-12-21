@@ -6,9 +6,11 @@
 
 | 화면 | HTTPS 주소 |
 | --- | --- |
-| 학생 사진 조회 | [https://kilexep.github.io/justism-photobooth/](https://kilexep.github.io/justism-photobooth/) |
-| 운영자 촬영 | [https://kilexep.github.io/justism-photobooth/#/booth](https://kilexep.github.io/justism-photobooth/#/booth) |
-| 관리자 사진 목록 | [https://kilexep.github.io/justism-photobooth/#/admin](https://kilexep.github.io/justism-photobooth/#/admin) |
+| 학생 사진 조회 | [https://kilexep.github.io/justism-photobooth/lookup/](https://kilexep.github.io/justism-photobooth/lookup/) |
+| 운영자 촬영 | [https://kilexep.github.io/justism-photobooth/booth/](https://kilexep.github.io/justism-photobooth/booth/) |
+| 관리자 사진 목록 | [https://kilexep.github.io/justism-photobooth/admin/](https://kilexep.github.io/justism-photobooth/admin/) |
+
+세 화면은 각각 독립된 HTML 주소로 바로 열립니다. 기존 학생용 공용 루트 주소는 학생 사진 조회로 연결되고, 기존 `#/booth`와 `#/admin` 링크는 각 새 주소로 이동합니다.
 
 Justism 전용 Supabase 무료 프로젝트(서울 리전)에 저장 API, 비공개 사진 버킷과 조회 테이블을 연결했습니다. 촬영 링크를 열면 바로 프레임을 선택할 수 있습니다. 시험 조회 기한은 2026년 12월 26일 오후 8시 58분(한국 시간)으로 설정했습니다. 행사 운영에 맞춘 실제 조회 종료 시각은 운영자가 확정해야 합니다.
 
@@ -23,9 +25,9 @@ npm.cmd run dev
 
 | 화면 | 주소 |
 | --- | --- |
-| 학생 사진 조회 | [http://127.0.0.1:5173/](http://127.0.0.1:5173/) |
-| 운영자 촬영 | [http://127.0.0.1:5173/#/booth](http://127.0.0.1:5173/#/booth) |
-| 관리자 사진 목록 | [http://127.0.0.1:5173/#/admin](http://127.0.0.1:5173/#/admin) |
+| 학생 사진 조회 | [http://127.0.0.1:5173/lookup/](http://127.0.0.1:5173/lookup/) |
+| 운영자 촬영 | [http://127.0.0.1:5173/booth/](http://127.0.0.1:5173/booth/) |
+| 관리자 사진 목록 | [http://127.0.0.1:5173/admin/](http://127.0.0.1:5173/admin/) |
 
 Supabase 연결 정보 없이 실행하면 로컬 테스트 모드가 열립니다. 첫 프레임을 고르면 카메라 연결이 자동으로 시작됩니다. 카메라를 사용할 수 없는 경우 `테스트 영상 사용`을 선택할 수 있습니다. 연결된 카메라나 테스트 영상은 부스 화면을 계속 사용하는 동안 재사용합니다. 촬영 준비 화면에는 장식 없는 실시간 미리보기가 표시되고 `촬영 시작`을 누르면 첫 번째 컷의 프레임이 나타납니다. 각 컷은 10초 뒤 자동 촬영되며, 촬영 중에는 `즉시 촬영`으로 현재 컷을 바로 찍을 수 있습니다. 남은 시간이 5초가 되면 화면 중앙에 숫자가 표시되고 5·4·3·2·1초에 카운트다운 효과음이 재생됩니다. 촬영 순간에는 셔터음이 재생됩니다. 네 컷 합성이 완료되면 에어혼과 양쪽 색종이 효과가 한 번 재생됩니다. 네 컷 미리보기는 촬영 버튼 아래에 가로로 표시됩니다. 가상 학번 `00123`을 등록하고 다른 브라우저나 시크릿 창에서 같은 학번으로 사진을 조회하고 JPEG를 저장할 수 있습니다.
 
@@ -33,7 +35,7 @@ Supabase 연결 정보 없이 실행하면 로컬 테스트 모드가 열립니�
 
 관리자 페이지의 로컬 데모 비밀번호는 기본값 `2468`이며, Git에서 제외되는 `.env.local`의 `JUSTISM_MOCK_ADMIN_PASSWORD`로 변경할 수 있습니다. 관리자 로그인 후 저장된 사진과 등록 학번을 확인하고 전체 또는 두 프레임별로 구분해 볼 수 있습니다. 각 목록의 사진 수가 표시되며 사진을 누르면 큰 미리보기가 열립니다.
 
-실서비스에서는 촬영 링크에서 첫 프레임을 선택하면 카메라 연결을 시작합니다. 최초에는 브라우저의 카메라 권한을 허용해야 합니다. 사진 합성, 학번 등록, 저장, 재촬영, 다음 팀과 프레임 변경 사이에도 같은 카메라 연결을 유지합니다. 학생 조회 화면으로 이동하거나 부스 페이지를 닫으면 카메라를 종료합니다. 카메라 연결이 실제로 중단된 경우 다시 연결할 수 있습니다. 사진 한 장에는 대표 학생 한 명의 학번을 등록합니다. 학생 조회 화면에는 학번 입력란 하나가 있으며, 해당 학번으로 등록된 촬영 결과를 모두 보여 줍니다.
+실서비스에서는 촬영 링크에서 첫 프레임을 선택하면 카메라 연결을 시작합니다. 최초에는 브라우저의 카메라 권한을 허용해야 합니다. 사진 합성, 학번 등록, 저장, 재촬영, 다음 팀과 프레임 변경 사이에도 같은 카메라 연결을 유지합니다. 관리자 페이지로 이동하거나 부스 페이지를 닫으면 카메라를 종료합니다. 학생 조회는 별도의 `/lookup/` 주소에서 진행합니다. 카메라 연결이 실제로 중단된 경우 다시 연결할 수 있습니다. 사진 한 장에는 대표 학생 한 명의 학번을 등록합니다. 학생 조회 화면에는 학번 입력란 하나가 있으며, 해당 학번으로 등록된 촬영 결과를 모두 보여 줍니다.
 
 Safari 탭을 닫고 다시 열 때의 카메라 권한은 Safari 웹사이트 설정에서 관리합니다. 부스 주소에서 페이지 메뉴의 웹사이트 설정을 열고 카메라를 `허용`으로 선택할 수 있습니다. [Apple iPad Safari 설정 안내](https://support.apple.com/ko-kr/guide/ipad/ipad8ea0fc1a/ipados).
 
@@ -126,7 +128,7 @@ GitHub 저장소의 Settings → Secrets and variables → Actions → Variables
 
 Settings → Pages에서 Source를 **GitHub Actions**로 선택합니다. [.github/workflows/pages.yml](.github/workflows/pages.yml)이 테스트, 빌드와 Pages 배포를 실행합니다. 배포 설정에 Supabase service role 키 또는 비밀키를 넣지 않습니다. Vite 빌드는 상대 경로를 사용합니다.
 
-배포 URL 형식은 `https://OWNER.github.io/REPO/`이며, 운영자는 같은 URL 뒤에 `#/booth`를 붙여 촬영하고 `#/admin`에서 저장 사진을 관리합니다. 운영자가 방과 후 학교 단톡방에 학생용 공통 주소를 공유합니다. 관련 문서 [GitHub Pages 워크플로](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages).
+배포 URL 형식은 `https://OWNER.github.io/REPO/`입니다. 촬영 화면은 `/booth/`, 관리자 화면은 `/admin/`, 학생 사진 조회는 `/lookup/` 주소를 사용합니다. 운영자가 방과 후 학교 단톡방에 학생용 공통 주소를 공유합니다. 관련 문서 [GitHub Pages 워크플로](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages).
 
 ### 3. 행사 전 검수
 

@@ -2,20 +2,19 @@
 <html lang="ko">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="referrer" content="no-referrer" />
-    <meta name="theme-color" content="#151411" />
-    <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-title" content="저스트 포토부스" />
-    <meta name="description" content="저스트 포토부스 사진 찾기" />
-    <link rel="icon" type="image/png" sizes="192x192" href="/icons/booth-192.png" />
-    <link rel="apple-touch-icon" sizes="152x152" href="/icons/booth-152.png" />
-    <link rel="apple-touch-icon" sizes="167x167" href="/icons/booth-167.png" />
-    <link rel="apple-touch-icon" sizes="180x180" href="/icons/booth-180.png" />
-    <title>Justism | 포토부스</title>
+    <title>Justism | 저스트 포토부스</title>
+    <script>
+      // Preserve the previously shared root address and hash links.
+      const legacy = location.hash.replace(/\/$/, '');
+      const path = legacy === '#/booth' ? 'booth/' : legacy === '#/admin' ? 'admin/' : 'lookup/';
+      const destination = new URL(path, location.href);
+      destination.search = location.search;
+      location.replace(destination.href);
+    </script>
   </head>
   <body>
-    <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
+    <noscript><a href="./lookup/">저스트 포토부스 사진 조회</a></noscript>
   </body>
 </html>

@@ -4,6 +4,7 @@ import { normalizeIdentity, photoFilename, type FoundPhoto, type Identity } from
 import { apiMessage, apiMode, downloadPhoto, findPhotos } from './api';
 import { assetUrl, frames } from './frames';
 import { emptyIdentity, IdentityFields } from './IdentityFields';
+import { navigate, pageUrl } from './routes';
 import { Brand, DemoNotice, formatDate, Retention, useEventStatus } from './ui';
 
 export default function Student() {
@@ -111,7 +112,7 @@ export default function Student() {
         </div>
         {error && photos.length > 0 && <p className="notice error" role="alert">{error}</p>}
       </section>}
-      {apiMode === 'demo' && <footer className="student-footer"><a href="#/booth">운영자 촬영 화면 →</a></footer>}
+      {apiMode === 'demo' && <footer className="student-footer"><a href={pageUrl('booth')} onClick={navigate}>운영자 촬영 화면 →</a></footer>}
     </main>
   </div>;
 }

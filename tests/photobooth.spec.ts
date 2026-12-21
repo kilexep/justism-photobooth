@@ -179,7 +179,7 @@ test('two editions: four real countdowns, retry, separate student profile and na
     (window as unknown as { justismCameraProbe: CameraProbe }).justismCameraProbe = probe;
     Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: async () => { probe.requests++; throw new DOMException('No test device', 'NotFoundError'); } } });
   });
-  await page.goto(`${baseURL}#/booth`);
+  await page.goto(`${baseURL}booth/`);
   await expect(page.getByRole('heading', { name: '프레임을 선택하세요.' })).toBeVisible();
   await expect(page.locator('input')).toHaveCount(0);
   await expect(page.getByRole('button', { name: /Justism Standard/ })).toBeEnabled();
@@ -223,7 +223,8 @@ test('two editions: four real countdowns, retry, separate student profile and na
     await expect(page.getByRole('heading', { name: '프레임을 선택하세요.' })).toBeVisible();
     expect((await cameraSnapshot(page)).requests).toBe(1);
   }
-  await page.getByRole('link', { name: '학생 조회 화면' }).click();
+  await expect(page.getByRole('link', { name: '학생 조회 화면' })).toHaveCount(0);
+  await page.goto(`${baseURL}lookup/`);
   await expect(page.getByLabel('학번')).toHaveValue('');
   await page.goBack();
   await expect(page.getByRole('heading', { name: '프레임을 선택하세요.' })).toBeVisible();
@@ -232,7 +233,7 @@ test('two editions: four real countdowns, retry, separate student profile and na
 
   const mobile = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, deviceScaleFactor: 2, hasTouch: true, acceptDownloads: true });
   const student = await mobile.newPage();
-  await student.goto(baseURL!);
+  await student.goto(`${baseURL}lookup/`);
   await student.reload(); // project-path refresh
   await expect(student.locator('input')).toHaveCount(1);
   await expect(student.getByText('저스트 포토부스', { exact: true })).toBeVisible();
@@ -300,7 +301,7 @@ test('camera denial, permission recovery, hidden page and camera restart preserv
       return stream;
     };
   });
-  await page.goto(`${baseURL}#/booth`);
+  await page.goto(`${baseURL}booth/`);
   await page.getByRole('button', { name: /Justism Standard/ }).click();
   await expect(page.getByRole('alert')).toContainText('카메라 권한이 꺼져 있습니다.');
   expect((await cameraSnapshot(page)).requests).toBe(1);
@@ -347,7 +348,8 @@ test('camera denial, permission recovery, hidden page and camera restart preserv
   await expect(page.getByRole('button', { name: '촬영 시작' })).toBeEnabled({ timeout: 25000 });
   expect(await cameraSnapshot(page)).toEqual({ requests: 3, current: 1, tracks: ['ended', 'live'] });
   await page.getByRole('button', { name: '프레임 다시 선택' }).click();
-  await page.getByRole('link', { name: '학생 조회 화면' }).click();
+  await page.getByRole('link', { name: '관리자', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '관리자 페이지' })).toBeVisible();
   await expect.poll(() => cameraSnapshot(page)).toEqual({ requests: 3, current: -1, tracks: ['ended', 'ended'] });
   await context.close();
 });
@@ -386,7 +388,7 @@ test('iPad fullscreen recovery and immediate shutter preserve all four slots', a
       return stream;
     };
   });
-  await page.goto(`${baseURL}#/booth`);
+  await page.goto(`${baseURL}booth/`);
   const enter = () => page.getByRole('button', { name: '전체 화면 전환' }).click();
   const active = page.getByRole('button', { name: '전체 화면 종료' });
   const paused = page.getByRole('button', { name: '전체 화면으로 복귀' });
@@ -496,11 +498,12 @@ test('iPad fullscreen recovery and immediate shutter preserve all four slots', a
   await page.getByRole('button', { name: '프레임 다시 선택' }).click();
   expect(await cameraSnapshot(page)).toEqual({ requests: 1, current: 0, tracks: ['live'] });
   await enter();
-  await page.getByRole('link', { name: '학생 조회 화면' }).click();
-  await expect(page.getByLabel('학번')).toBeVisible();
+  await page.getByRole('link', { name: '관리자', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '관리자 페이지' })).toBeVisible();
   await expect.poll(() => page.evaluate(() => document.fullscreenElement === null)).toBe(true);
   await expect.poll(() => cameraSnapshot(page)).toEqual({ requests: 1, current: -1, tracks: ['ended'] });
   await expect(page.locator('link[rel="manifest"]')).toHaveCount(0);
+  await page.goto(`${baseURL}lookup/`);
   await page.getByLabel('학번').fill('00987');
   await page.getByRole('button', { name: '내 사진 찾기' }).click();
   await expect(page.getByRole('heading', { name: '내 사진 1장' })).toBeVisible();
@@ -523,7 +526,7 @@ test('iPad portrait preview, horizontal four-shot strip, and capture sounds', as
   const cues = () => soundNames(page);
   const sessionType = () => page.evaluate(() => (navigator as Navigator & { audioSession: { type: string } }).audioSession.type);
 
-  await page.goto(`${baseURL}#/booth`);
+  await page.goto(`${baseURL}booth/`);
   const supportsAudio = await page.evaluate(() => typeof AudioContext === 'function');
   if (!supportsAudio) info.annotations.push({ type: 'audio', description: 'This WebKit build has Web Audio disabled; layout and capture are verified without audio.' });
   expect(await sessionType()).toBe('ambient');
@@ -607,8 +610,8 @@ test('iPad portrait preview, horizontal four-shot strip, and capture sounds', as
   await expect(instant).toHaveCount(0);
   if (supportsAudio) await expect.poll(cues).toEqual([...firstShotSounds, 'shutter', 'button']);
   await page.getByRole('button', { name: '프레임 다시 선택' }).click();
-  await page.getByRole('link', { name: '학생 조회 화면' }).click();
-  await expect(page.getByLabel('학번')).toBeVisible();
+  await page.getByRole('link', { name: '관리자', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '관리자 페이지' })).toBeVisible();
   await expect.poll(sessionType).toBe('ambient');
   await context.close();
 });
@@ -656,7 +659,7 @@ test('iPad media playback works with legacy audio sessions and without Web Audio
         justismMediaProbe: { files: string[]; authorizedPlayers: number; webCues: number };
       }).justismMediaProbe);
       const sounds = async () => (await probe()).files.filter((file) => file !== 'silence.wav');
-      await page.goto(`${baseURL}#/booth`);
+      await page.goto(`${baseURL}booth/`);
       expect(await probe()).toEqual({ files: [], authorizedPlayers: 0, webCues: 0 });
       await select(page, manifest[0], true);
       await expect.poll(sounds).toEqual(['button.wav']);
@@ -698,7 +701,7 @@ test('four-shot completion launches confetti and the requested action sounds', a
       } });
     });
     const cues = () => soundNames(page);
-    await page.goto(`${baseURL}#/booth`);
+    await page.goto(`${baseURL}booth/`);
     await select(page, manifest[0], true);
     await expect.poll(cues).toEqual(['button']);
     await page.getByRole('button', { name: '촬영 시작' }).click();
@@ -768,9 +771,13 @@ test('one pending camera request survives frame changes and is released on exit'
     });
   });
   const grant = () => page.evaluate(() => (window as unknown as { justismGrantCamera: () => void }).justismGrantCamera());
-  await page.goto(`${baseURL}#/booth`);
+  await page.goto(`${baseURL}booth/`);
   await page.getByRole('button', { name: /Justism Standard/ }).click();
   await expect.poll(async () => (await cameraSnapshot(page)).requests).toBe(1);
+  await page.evaluate(() => { window.location.hash = '#/admin'; });
+  await expect(page.getByRole('button', { name: '프레임 다시 선택' })).toBeVisible();
+  expect((await cameraSnapshot(page)).requests).toBe(1);
+  await page.evaluate(() => history.replaceState(null, '', window.location.pathname));
   await page.getByRole('button', { name: '프레임 다시 선택' }).click();
   await page.getByRole('button', { name: /Startup Edition/ }).click();
   expect((await cameraSnapshot(page)).requests).toBe(1);
@@ -778,14 +785,14 @@ test('one pending camera request survives frame changes and is released on exit'
   await expect(page.getByRole('button', { name: '촬영 시작' })).toBeEnabled({ timeout: 25000 });
   expect(await cameraSnapshot(page)).toEqual({ requests: 1, current: 0, tracks: ['live'] });
   await page.getByRole('button', { name: '프레임 다시 선택' }).click();
-  await page.getByRole('link', { name: '학생 조회 화면' }).click();
+  await page.getByRole('link', { name: '관리자', exact: true }).click();
   await expect.poll(() => cameraSnapshot(page)).toEqual({ requests: 1, current: -1, tracks: ['ended'] });
 
   await page.goBack();
   await page.getByRole('button', { name: /Justism Standard/ }).click();
   await expect.poll(async () => (await cameraSnapshot(page)).requests).toBe(2);
   await page.getByRole('button', { name: '프레임 다시 선택' }).click();
-  await page.getByRole('link', { name: '학생 조회 화면' }).click();
+  await page.getByRole('link', { name: '관리자', exact: true }).click();
   await grant();
   await expect.poll(() => cameraSnapshot(page)).toEqual({ requests: 2, current: -1, tracks: ['ended', 'ended'] });
   await context.close();
@@ -795,7 +802,7 @@ test('home screen manifest launches the booth in standalone mode under the Pages
   const context = await browser.newContext({ viewport: { width: 1024, height: 768 } });
   const page = await context.newPage();
   await page.addInitScript(() => Object.defineProperty(navigator, 'standalone', { configurable: true, value: true }));
-  await page.goto(`${baseURL}#/booth`);
+  await page.goto(`${baseURL}booth/`);
   await expect(page.getByRole('heading', { name: '프레임을 선택하세요.' })).toBeVisible();
   await expect(page.getByRole('button', { name: /전체 화면/ })).toHaveCount(0);
   const link = page.locator('link[rel="manifest"]');
@@ -805,7 +812,7 @@ test('home screen manifest launches the booth in standalone mode under the Pages
   expect(response.ok()).toBe(true);
   const manifest = await response.json();
   expect(manifest.display).toBe('standalone');
-  expect(new URL(manifest.start_url, manifestUrl).href).toBe(`${baseURL}#/booth`);
+  expect(new URL(manifest.start_url, manifestUrl).href).toBe(`${baseURL}booth/`);
   expect(new URL(manifest.scope, manifestUrl).href).toBe(baseURL);
   expect(manifest.name).toBe('저스트 포토부스');
   for (const size of [192, 512]) {
@@ -852,8 +859,9 @@ test('admin gallery requires a password and shows saved student numbers by frame
     }
 
     expect((await page.request.get(`${api}admin-photos`)).status()).toBe(401);
-    await page.goto(`${baseURL}#/booth`);
+    await page.goto(`${baseURL}booth/`);
     await page.getByRole('link', { name: '관리자', exact: true }).click();
+    await expect(page).toHaveURL(`${baseURL}admin/`);
     await expect(page.getByRole('heading', { name: '관리자 페이지' })).toBeVisible();
     await expect(page.locator('.admin-photo-card')).toHaveCount(0);
     await page.getByLabel('비밀번호').fill('0000');
@@ -890,5 +898,62 @@ test('admin gallery requires a password and shows saved student numbers by frame
     await expect(cards).toHaveCount(0);
     await page.reload();
     await expect(page.getByRole('heading', { name: '관리자 페이지' })).toBeVisible();
+  } finally { await context.close(); }
+});
+
+test('dedicated photo URLs open directly, survive reload, and preserve old shared links', async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ viewport: { width: 834, height: 1194 }, isMobile: true, hasTouch: true });
+  const page = await context.newPage();
+  const booth = `${baseURL}booth/`;
+  const lookup = `${baseURL}lookup/`;
+  const admin = `${baseURL}admin/`;
+  const expectBooth = async () => {
+    await expect(page.getByRole('heading', { name: '프레임을 선택하세요.' })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Justism Standard/ })).toBeEnabled();
+    await expect(page.locator('.student-page')).toHaveCount(0);
+    await expect(page.getByRole('link', { name: '학생 조회 화면' })).toHaveCount(0);
+    const links = await page.locator('.booth-header a').evaluateAll((elements) => elements.map((element) => (element as HTMLAnchorElement).href));
+    expect(links).toEqual([admin]);
+    await expect.poll(() => page.locator('.option-art img').evaluateAll((images) => images.length === 2 && images.every((image) => (image as HTMLImageElement).naturalWidth > 0))).toBe(true);
+  };
+  const expectLookup = async () => {
+    await expect(page.getByLabel('학번')).toBeVisible();
+    await expect(page.getByRole('button', { name: '내 사진 찾기' })).toBeVisible();
+    await expect(page.locator('.booth-page')).toHaveCount(0);
+    await expect(page.locator('link[rel="manifest"]')).toHaveCount(0);
+    await expect.poll(() => page.locator('.hero-strip img').evaluateAll((images) => images.length === 2 && images.every((image) => (image as HTMLImageElement).naturalWidth > 0))).toBe(true);
+  };
+  const expectAdmin = async () => {
+    await expect(page.getByRole('heading', { name: '관리자 페이지' })).toBeVisible();
+    await expect(page.getByLabel('비밀번호')).toBeVisible();
+    await expect(page.locator('link[rel="manifest"]')).toHaveCount(0);
+  };
+  try {
+    for (const [url, check] of [[booth, expectBooth], [lookup, expectLookup], [admin, expectAdmin]] as const) {
+      const response = await page.goto(url);
+      expect(response?.status()).toBe(200);
+      await expect(page).toHaveURL(url);
+      await check();
+      await page.reload();
+      await expect(page).toHaveURL(url);
+      await check();
+    }
+
+    // A dedicated path still selects the camera even if Safari removes or
+    // someone appends a fragment to the address.
+    await page.goto(`${booth}#/admin`);
+    await expectBooth();
+    await page.getByRole('link', { name: '관리자', exact: true }).click();
+    await expect(page).toHaveURL(admin);
+    await expectAdmin();
+    await page.getByRole('link', { name: '촬영 화면' }).click();
+    await expect(page).toHaveURL(booth);
+    await expectBooth();
+
+    for (const [oldUrl, url, check] of [[baseURL!, lookup, expectLookup], [`${baseURL}#/booth`, booth, expectBooth], [`${baseURL}#/admin`, admin, expectAdmin]] as const) {
+      await page.goto(oldUrl);
+      await expect(page).toHaveURL(url);
+      await check();
+    }
   } finally { await context.close(); }
 });
