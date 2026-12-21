@@ -4,8 +4,8 @@ import { captureFrame, drawCameraPreview, drawSlot, loadFrameAssets, releaseShot
 import type { CameraController } from './use-camera';
 import type { CaptureSounds } from './use-capture-sounds';
 
-export const SHOT_SECONDS = 10;
-const FINAL_COUNT_SECONDS = 5;
+export const SHOT_SECONDS = 6;
+const FINAL_COUNT_SECONDS = 3;
 const TRANSITION_MS = 650;
 type Phase = 'prepare' | 'shooting' | 'transition' | 'compose' | 'compose-error';
 

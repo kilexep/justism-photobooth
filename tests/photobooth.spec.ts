@@ -118,7 +118,7 @@ async function capture(page: Page, frame: typeof manifest[number], info: TestInf
       const label = document.querySelector('.capture-heading h1')?.textContent;
       const index = Number(label?.match(/^(\d)번째 컷$/)?.[1]);
       const timer = document.querySelector('[data-testid="countdown"]')?.textContent;
-      if (index && timer === '10초' && state.starts[index] == null) state.starts[index] = performance.now();
+      if (index && timer === '6초' && state.starts[index] == null) state.starts[index] = performance.now();
       if (index && document.querySelector('[data-testid="shutter"]') && state.shutters[index - 1] == null) state.shutters[index - 1] = performance.now();
     });
     observer.observe(document.body, { subtree: true, childList: true, characterData: true });
@@ -127,12 +127,12 @@ async function capture(page: Page, frame: typeof manifest[number], info: TestInf
 
   for (let i = 0; i < 4; i++) {
     await expect(page.getByRole('heading', { name: `${i + 1}번째 컷` })).toBeVisible();
-    await expect(page.getByTestId('countdown')).toHaveText('10초');
+    await expect(page.getByTestId('countdown')).toHaveText('6초');
     await expect(page.locator('.final-count')).toHaveCount(0);
     const targets = [...samples[i].transparent, samples[i].sticker];
     await expect.poll(() => previewMatches(page, targets), { timeout: 4000 }).toBe(true);
     if (i === 0) await page.screenshot({ path: info.outputPath(`${frame.id}-viewfinder.png`) });
-    for (let remaining = 5; remaining >= 1; remaining--) {
+    for (let remaining = 3; remaining >= 1; remaining--) {
       await expect(page.getByTestId('countdown')).toHaveText(`${remaining}초`);
       await expect(page.locator('.final-count')).toHaveText(String(remaining));
     }
@@ -143,8 +143,8 @@ async function capture(page: Page, frame: typeof manifest[number], info: TestInf
   expect(timing.shutters).toHaveLength(4);
   for (let i = 0; i < 4; i++) {
     const elapsed = timing.shutters[i] - timing.starts[i + 1];
-    expect(elapsed).toBeGreaterThanOrEqual(9800);
-    expect(elapsed).toBeLessThan(11500);
+    expect(elapsed).toBeGreaterThanOrEqual(5800);
+    expect(elapsed).toBeLessThan(7500);
   }
   console.log(`${frame.id} intervals: ${timing.shutters.map((value, index) => Math.round(value - timing.starts[index + 1])).join(', ')} ms`);
   await expect(page.getByRole('heading', { name: '촬영 완료!' })).toBeVisible({ timeout: 85000 });
@@ -314,16 +314,16 @@ test('camera denial, permission recovery, hidden page and camera restart preserv
   expect(constraints).toEqual({ audio: 0, video: 1, inline: true });
   expect(await cameraSnapshot(page)).toEqual({ requests: 2, current: 0, tracks: ['live'] });
   await page.getByRole('button', { name: '촬영 시작' }).click();
-  await expect(page.getByTestId('countdown')).toHaveText('4초');
+  await expect(page.getByTestId('countdown')).toHaveText('2초');
   await page.evaluate(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' }); document.dispatchEvent(new Event('visibilitychange')); });
   await expect(page.getByText('촬영 일시 정지')).toBeVisible();
   await expect(page.getByRole('button', { name: '즉시 촬영' })).toBeDisabled();
-  await page.waitForTimeout(11000);
+  await page.waitForTimeout(7000);
   await expect(page.getByTestId('shot-count')).toHaveText('0 / 4');
   await page.evaluate(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' }); document.dispatchEvent(new Event('visibilitychange')); });
-  await expect(page.getByTestId('countdown')).toHaveText('10초');
+  await expect(page.getByTestId('countdown')).toHaveText('6초');
   expect(await cameraSnapshot(page)).toEqual({ requests: 2, current: 0, tracks: ['live'] });
-  await expect(page.getByTestId('countdown')).toHaveText('4초');
+  await expect(page.getByTestId('countdown')).toHaveText('2초');
   // A paused preview must resume the existing live camera instead of asking
   // for permission on every playback problem.
   await page.locator('video').evaluate((element) => (element as HTMLVideoElement).pause());
@@ -331,14 +331,14 @@ test('camera denial, permission recovery, hidden page and camera restart preserv
   await page.getByRole('button', { name: '카메라 다시 연결' }).click();
   await expect(page.getByRole('button', { name: '즉시 촬영' })).toBeEnabled();
   expect(await cameraSnapshot(page)).toEqual({ requests: 2, current: 0, tracks: ['live'] });
-  await expect(page.getByTestId('countdown')).toHaveText('10초');
-  await expect(page.getByTestId('countdown')).toHaveText('4초');
+  await expect(page.getByTestId('countdown')).toHaveText('6초');
+  await expect(page.getByTestId('countdown')).toHaveText('2초');
   await page.locator('video').evaluate((element) => { ((element as HTMLVideoElement).srcObject as MediaStream).getVideoTracks()[0].stop(); });
   await expect(page.getByText('촬영 일시 정지')).toBeVisible();
   await page.getByRole('button', { name: '카메라 다시 연결' }).click();
-  await expect(page.getByTestId('countdown')).toHaveText('10초');
+  await expect(page.getByTestId('countdown')).toHaveText('6초');
   await expect.poll(() => cameraSnapshot(page)).toEqual({ requests: 3, current: 1, tracks: ['ended', 'live'] });
-  await expect(page.getByTestId('shutter')).toBeAttached({ timeout: 13000 });
+  await expect(page.getByTestId('shutter')).toBeAttached({ timeout: 10000 });
   await expect(page.getByTestId('shot-count')).toHaveText('1 / 4');
   await page.screenshot({ path: info.outputPath('camera-recovered.png') });
   await page.getByRole('button', { name: '촬영 취소' }).click();
@@ -406,7 +406,7 @@ test('iPad fullscreen recovery and immediate shutter preserve all four slots', a
   await expect(page.locator('.capture-controls button')).toHaveCount(1);
   await start.click();
   await expect(active).toBeVisible();
-  await expect(page.getByTestId('countdown')).toHaveText('10초');
+  await expect(page.getByTestId('countdown')).toHaveText('6초');
   await expect(instant).toBeEnabled({ timeout: 25000 });
   expect(await cameraSnapshot(page)).toEqual({ requests: 1, current: 0, tracks: ['live'] });
   await expect(page.locator('.capture-controls button')).toHaveCount(1);
@@ -419,7 +419,7 @@ test('iPad fullscreen recovery and immediate shutter preserve all four slots', a
   expect(Date.now() - firstTap).toBeLessThan(2000);
   await expect(active).toBeVisible();
   await expect(page.getByRole('heading', { name: '2번째 컷' })).toBeVisible();
-  await expect(page.getByTestId('countdown')).toHaveText('10초');
+  await expect(page.getByTestId('countdown')).toHaveText('6초');
   await instant.evaluate((button: HTMLButtonElement) => { button.click(); button.click(); });
   await expect(page.getByTestId('shot-count')).toHaveText('2 / 4', { timeout: 1800 });
   await expect(page.getByRole('heading', { name: '3번째 컷' })).toBeVisible();
@@ -571,7 +571,7 @@ test('iPad portrait preview, horizontal four-shot strip, and capture sounds', as
   await page.getByRole('button', { name: '촬영 시작' }).click();
   await expect.poll(sessionType).toBe('playback');
   await expect(page.getByRole('heading', { name: '1번째 컷' })).toBeVisible();
-  await expect(page.getByTestId('countdown')).toHaveText('10초');
+  await expect(page.getByTestId('countdown')).toHaveText('6초');
   await expect(page.locator('.shot-list li').first()).toHaveClass(/shot-current/);
   const instant = page.getByRole('button', { name: '즉시 촬영' });
   await expect(instant).toBeEnabled();
@@ -581,16 +581,16 @@ test('iPad portrait preview, horizontal four-shot strip, and capture sounds', as
   }
   await page.screenshot({ path: info.outputPath('portrait-shooting.png') });
 
-  await expect(page.getByTestId('countdown')).toHaveText('6초');
+  await expect(page.getByTestId('countdown')).toHaveText('4초');
   await expect(page.locator('.final-count')).toHaveCount(0);
   if (supportsAudio) expect(await cues()).toEqual(['button', 'button']);
-  for (let remaining = 5; remaining >= 1; remaining--) {
+  for (let remaining = 3; remaining >= 1; remaining--) {
     await expect(page.getByTestId('countdown')).toHaveText(`${remaining}초`);
     await expect(page.locator('.final-count')).toHaveText(String(remaining));
-    if (supportsAudio) await expect.poll(cues).toEqual(['button', 'button', ...Array(6 - remaining).fill('countdown')]);
+    if (supportsAudio) await expect.poll(cues).toEqual(['button', 'button', ...Array(4 - remaining).fill('countdown')]);
   }
   await expect(page.getByTestId('shot-count')).toHaveText('1 / 4');
-  const firstShotSounds = ['button', 'button', 'countdown', 'countdown', 'countdown', 'countdown', 'countdown', 'shutter'];
+  const firstShotSounds = ['button', 'button', 'countdown', 'countdown', 'countdown', 'shutter'];
   if (supportsAudio) await expect.poll(cues).toEqual(firstShotSounds);
   await expect(instant).toBeEnabled();
   await instant.click();
@@ -665,12 +665,15 @@ test('iPad media playback works with legacy audio sessions and without Web Audio
       await expect.poll(sounds).toEqual(['button.wav']);
       await page.getByRole('button', { name: '촬영 시작' }).click();
       await expect.poll(sounds).toEqual(['button.wav', 'button.wav']);
-      for (let remaining = 5; remaining >= 1; remaining--) {
+      await expect(page.getByTestId('countdown')).toHaveText('4초');
+      await expect(page.locator('.final-count')).toHaveCount(0);
+      expect(await sounds()).toEqual(['button.wav', 'button.wav']);
+      for (let remaining = 3; remaining >= 1; remaining--) {
         await expect(page.getByTestId('countdown')).toHaveText(`${remaining}초`);
-        await expect.poll(sounds).toEqual(['button.wav', 'button.wav', ...Array(6 - remaining).fill('countdown.wav')]);
+        await expect.poll(sounds).toEqual(['button.wav', 'button.wav', ...Array(4 - remaining).fill('countdown.wav')]);
       }
       await expect(page.getByTestId('shot-count')).toHaveText('1 / 4');
-      const firstShot = ['button.wav', 'button.wav', ...Array(5).fill('countdown.wav'), 'shutter.wav'];
+      const firstShot = ['button.wav', 'button.wav', ...Array(3).fill('countdown.wav'), 'shutter.wav'];
       await expect.poll(sounds).toEqual(firstShot);
       const instant = page.getByRole('button', { name: '즉시 촬영' });
       await expect(instant).toBeEnabled();
